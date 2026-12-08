@@ -163,11 +163,15 @@ module = [
   "cppyy",
   "cupy.*",
   "deflate.*",
+  "graphed_executors",
+  "graphed_executors.*",
   "isal.*",
   "kvikio.*",
   "lz4.*",
   "numba.*",
   "nvidia.*",
+  "pandas",
+  "pandas.*",
   "s3fs.*",
   "scipy.*",
   "zstandard.*"
@@ -180,32 +184,57 @@ module = [
   "uproot._awkwardforth",
   "uproot._dask",
   "uproot._graphed",
-  "uproot._util",
-  "uproot.behavior",
   "uproot.behaviors.*",
-  "uproot.cache",
-  "uproot.compression",
   "uproot.containers",
-  "uproot.deserialization",
-  "uproot.dynamic",
-  "uproot.exceptions",
-  "uproot.extras",
   "uproot.interpretation.*",
   "uproot.language.*",
-  "uproot.model",
   "uproot.models.*",
   "uproot.pyroot",
   "uproot.reading",
-  "uproot.serialization",
   "uproot.sink.*",
   "uproot.source.*",
-  "uproot.streamers",
   "uproot.writing.*"
 ]
 
 [tool.pyrefly]
+ignore-missing-imports = [
+  "ROOT",
+  "XRootD",
+  "XRootD.*",
+  "aiohttp.*",
+  "awkward_forth.*",
+  "awkward_pandas",
+  "awkward_pandas.*",
+  "cppyy",
+  "cupy",
+  "cupy.*",
+  "deflate",
+  "deflate.*",
+  "isal",
+  "isal.*",
+  "kvikio",
+  "kvikio.*",
+  "lz4.*",
+  "numba.*",
+  "nvidia",
+  "nvidia.*",
+  "s3fs.*",
+  "zstandard.*"
+]
 project-includes = ["src"]
 python-version = "3.11"
+replace-untyped-imports-with-any = [
+  "awkward",
+  "awkward.*",
+  "fsspec",
+  "fsspec.*",
+  "graphed_executors",
+  "graphed_executors.*",
+  "pandas",
+  "pandas.*",
+  "scipy",
+  "scipy.*"
+]
 
 [tool.pyrefly.errors]
 not-callable = true

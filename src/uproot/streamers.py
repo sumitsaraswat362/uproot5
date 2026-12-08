@@ -7,16 +7,25 @@ routines for generating Python code for new classes from streamer data.
 
 from __future__ import annotations
 
-__lazy_modules__ = {"uproot._awkwardforth"}
+__lazy_modules__ = {"collections.abc", "uproot._awkwardforth"}
 
 import re
 import struct
 import sys
+from collections.abc import Iterator, Mapping, MutableMapping, Sequence
+from typing import TYPE_CHECKING, Any
 
 import numpy
 
 import uproot
 import uproot._awkwardforth as af
+
+if TYPE_CHECKING:
+    import uproot.model
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
+    from uproot._typing import SupportsWrite
 
 _canonical_typename_patterns = [
     (re.compile(r"\bChar_t\b"), "char"),
@@ -59,13 +68,13 @@ _canonical_typename_patterns = [
 ]
 
 
-def _canonical_typename(name):
+def _canonical_typename(name: str) -> str:
     for pattern, replacement in _canonical_typename_patterns:
         name = pattern.sub(replacement, name)
     return name
 
 
-def _sanitize_string(s):
+def _sanitize_string(s: str) -> str:
     return (
         s.encode("unicode_escape")
         .decode("ascii")
@@ -97,7 +106,7 @@ _ftype_to_dtype_map = {
 }
 
 
-def _ftype_to_dtype(fType):
+def _ftype_to_dtype(fType: int) -> str | None:
     return _ftype_to_dtype_map.get(fType)
 
 
@@ -123,14 +132,20 @@ _ftype_to_struct_map = {
 }
 
 
-def _ftype_to_struct(fType):
+def _ftype_to_struct(fType: int) -> str:
     try:
         return _ftype_to_struct_map[fType]
     except KeyError:
         raise NotImplementedError(fType) from None
 
 
-def _copy_bytes(chunk, start, stop, cursor, context):
+def _copy_bytes(
+    chunk: uproot.source.chunk.Chunk,
+    start: int,
+    stop: int,
+    cursor: uproot.source.cursor.Cursor,
+    context: MutableMapping[str, Any],
+) -> bytes:
     return chunk.get(start, stop, cursor, context).tobytes()
 
 
@@ -146,10 +161,12 @@ class Model_TStreamerInfo(uproot.model.Model):
     instead of creating a behavior class to mix in functionality.
     """
 
-    def __repr__(self):
+    _serialization: bytes
+
+    def __repr__(self) -> str:
         return f"<TStreamerInfo for {self.name} version {self.class_version} at 0x{id(self):012x}>"
 
-    def show(self, stream=sys.stdout):
+    def show(self, stream: SupportsWrite = sys.stdout) -> None:
         """
         Args:
             stream (object with a ``write(str)`` method): Stream to write the
@@ -165,51 +182,51 @@ class Model_TStreamerInfo(uproot.model.Model):
                 fP: TVector3 (TStreamerObject)
                 fE: double (TStreamerBasicType)
         """
-        bases = []
+        bases_list: list[str] = []
         for element in self.elements:
             if isinstance(element, Model_TStreamerBase):
-                bases.append(f"{element.name} (v{element.base_version})")
-        bases = "" if len(bases) == 0 else ": " + ", ".join(bases)
+                bases_list.append(f"{element.name} (v{element.base_version})")
+        bases = "" if len(bases_list) == 0 else ": " + ", ".join(bases_list)
         stream.write(f"{self.name} (v{self.class_version}){bases}\n")
         for element in self.elements:
             element.show(stream=stream)
 
     @property
-    def name(self):
+    def name(self) -> str:
         """
         The name (``fName``) of this ``TStreamerInfo``, passed through
         :doc:`uproot.model.classname_regularize`
         """
-        return uproot.model.classname_regularize(self.member("fName"))
+        return uproot.model.classname_regularize(str(self.member("fName")))
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         """
         The typename/classname (``fName``) of this ``TStreamerInfo``.
         """
-        return self.member("fName")
+        return str(self.member("fName"))
 
     @property
-    def elements(self):
+    def elements(self) -> Sequence[Model_TStreamerElement]:
         """
         This ``TStreamerInfo``'s list of ``TStreamerElements``
         (:doc:`uproot.streamers.Model_TStreamerElement`).
         """
-        return self._members["fElements"]
+        return self._members["fElements"]  # type: ignore[no-any-return]
 
     @property
-    def class_version(self):
+    def class_version(self) -> int:
         """
         The class version (``fClassVersion``) of this ``TStreamerInfo``.
         """
-        return self._members["fClassVersion"]
+        return int(self._members["fClassVersion"])
 
-    def class_code(self):
+    def class_code(self) -> str:
         """
         Returns Python code as a string that, when evaluated, would be a suitable
         :doc:`uproot.model.VersionedModel` for this class and version.
         """
-        count_names = []
+        count_names: list[str] = []
         for element in self.elements:  # (self is a TStreamerInfo)
             if element.has_member("fCountName"):
                 count_names.append(element.member("fCountName"))
@@ -254,20 +271,21 @@ class Model_TStreamerInfo(uproot.model.Model):
             "            contents['@num_bytes'] = uproot._util.awkward_form(numpy.dtype('u4'), file, context)",
             "            contents['@instance_version'] = uproot._util.awkward_form(numpy.dtype('u2'), file, context)",
         ]
-        fields = []
-        formats = []
-        dtypes = []
-        formats_memberwise = []
-        containers = []
-        base_names_versions = []
-        member_names = []
-        class_flags = {}
+        fields: list[list[str]] = []
+        formats: list[list[str]] = []
+        dtypes: list[str | None] = []
+        formats_memberwise: list[str] = []
+        containers: list[str] = []
+        base_names_versions: list[tuple[str, int | str]] = []
+        member_names: list[str] = []
+        class_flags: dict[str, Any] = {}
 
-        for i in range(len(self._members["fElements"])):
-            self._members["fElements"][i].class_code(
+        elements = self.elements
+        for i in range(len(elements)):
+            elements[i].class_code(
                 self,
                 i,
-                self._members["fElements"],
+                elements,
                 read_members,
                 read_member_n,
                 strided_interpretation,
@@ -306,15 +324,15 @@ class Model_TStreamerInfo(uproot.model.Model):
         )
         awkward_form.append("")
 
-        class_data = []
+        class_data: list[str] = []
 
-        for i, format in enumerate(formats):
-            joined_format = "".join(format)
+        for i, format_items in enumerate(formats):
+            joined_format = "".join(format_items)
             class_data.append(f"    _format{i} = struct.Struct('>{joined_format}')")
 
-        for i, format in enumerate(formats_memberwise):
+        for i, format_item in enumerate(formats_memberwise):
             class_data.append(
-                f"    _format_memberwise{i} = struct.Struct('>{''.join(format)}')"
+                f"    _format_memberwise{i} = struct.Struct('>{''.join(format_item)}')"
             )
         for i, dt in enumerate(dtypes):
             class_data.append(f"    _dtype{i} = {dt}")
@@ -350,7 +368,7 @@ class Model_TStreamerInfo(uproot.model.Model):
             ]
         )
 
-    def new_class(self, file):
+    def new_class(self, file: uproot.reading.ReadOnlyFile) -> type[Any]:
         """
         Args:
             file (:doc:`uproot.reading.ReadOnlyFile`): File to use to generate
@@ -369,14 +387,17 @@ class Model_TStreamerInfo(uproot.model.Model):
         )
 
     @property
-    def file_uuid(self):
+    def file_uuid(self) -> Any:
         """
         The unique identifier (:doc:`uproot.reading.ReadOnlyFile`) of the file
         from which this ``TStreamerInfo`` was extracted.
         """
+        assert self._file is not None
         return self._file.uuid
 
-    def walk_members(self, streamers):
+    def walk_members(
+        self, streamers: Mapping[str, Mapping[int, Model_TStreamerInfo]]
+    ) -> Iterator[Model_TStreamerElement]:
         """
         Args:
             streamers (list of :doc:`uproot.streamers.Model_TStreamerInfo`): The
@@ -390,11 +411,11 @@ class Model_TStreamerInfo(uproot.model.Model):
         are not yielded, but they are extracted from ``streamers`` to include
         their elements.
         """
-        for element in self._members["fElements"]:
+        for element in self.elements:
             if isinstance(element, Model_TStreamerBase):
                 streamers_with_name = streamers[element.name]
                 base_version = element.base_version
-                if base_version == "max":
+                if isinstance(base_version, str):
                     base = streamers_with_name[max(streamers_with_name)]
                 else:
                     base = streamers_with_name[base_version]
@@ -402,7 +423,13 @@ class Model_TStreamerInfo(uproot.model.Model):
             else:
                 yield element
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
 
         self._bases.append(
@@ -432,13 +459,20 @@ class Model_TStreamerInfo(uproot.model.Model):
 
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: Any,
+    ) -> None:
         where = len(out)
         out.append(self._serialization)
         uproot.serialization._serialize_object_any(
             out, self._members["fElements"], None
         )
         if header:
+            assert self._instance_version is not None
             out.insert(
                 where,
                 uproot.serialization.numbytes_version(
@@ -446,7 +480,11 @@ class Model_TStreamerInfo(uproot.model.Model):
                 ),
             )
 
-    def _dependencies(self, streamers, out):
+    def _dependencies(
+        self,
+        streamers: Mapping[str, Mapping[int, Any]],
+        out: list[tuple[str, int]],
+    ) -> None:
         out.append((self.name, self.class_version))
         for element in self.elements:
             element._dependencies(streamers, out)
@@ -467,7 +505,9 @@ class Model_TStreamerElement(uproot.model.Model):
     instead of creating a behavior class to mix in functionality.
     """
 
-    def show(self, stream=sys.stdout):
+    _serialization: bytes
+
+    def show(self, stream: SupportsWrite = sys.stdout) -> None:
         """
         Args:
             stream (object with a ``write(str)`` method): Stream to write the
@@ -479,50 +519,78 @@ class Model_TStreamerElement(uproot.model.Model):
             f"    {self.name}: {self.typename} ({uproot.model.classname_decode(type(self).__name__)[0]})\n"
         )
 
+    def class_code(
+        self,
+        streamerinfo: Model_TStreamerInfo,
+        i: int,
+        elements: Sequence[Model_TStreamerElement],
+        read_members: list[str],
+        read_member_n: list[str],
+        strided_interpretation: list[str],
+        awkward_form: list[str],
+        fields: list[list[str]],
+        formats: list[list[str]],
+        dtypes: list[str | None],
+        formats_memberwise: list[str],
+        containers: list[str],
+        base_names_versions: list[tuple[str, int | str]],
+        member_names: list[str],
+        class_flags: dict[str, Any],
+        count_names: list[str],
+    ) -> None:
+        raise NotImplementedError(type(self).__name__)
+
     @property
-    def name(self):
+    def name(self) -> str:
         """
         The name (``fName``) of this ``TStreamerElement``.
         """
-        return self.member("fName")
+        return str(self.member("fName"))
 
     @property
-    def title(self):
+    def title(self) -> str:
         """
         The title (``fTitle``) of this ``TStreamerElement``.
         """
-        return self.member("fTitle")
+        return str(self.member("fTitle"))
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         """
         The typename (``fTypeName``) of this ``TStreamerElement``.
         """
-        return self.member("fTypeName")
+        return str(self.member("fTypeName"))
 
     @property
-    def array_length(self):
+    def array_length(self) -> int:
         """
         The array length (``fArrayLength``) of this ``TStreamerElement``.
         """
-        return self.member("fArrayLength")
+        return int(self.member("fArrayLength"))
 
     @property
-    def file_uuid(self):
+    def file_uuid(self) -> Any:
         """
         The unique identifier (:doc:`uproot.reading.ReadOnlyFile`) of the file
         from which this ``TStreamerElement`` was extracted.
         """
+        assert self._file is not None
         return self._file.uuid
 
     @property
-    def fType(self):
+    def fType(self) -> int:
         """
         The type code (``fType``) of this ``TStreamerElement``.
         """
-        return self.member("fType")
+        return int(self.member("fType"))
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         # https://github.com/root-project/root/blob/master/core/meta/src/TStreamerElement.cxx#L505
         self._bases.append(
             uproot.models.TNamed.Model_TNamed.read(
@@ -568,22 +636,29 @@ class Model_TStreamerElement(uproot.model.Model):
                 self._members["fFactor"],
             ) = cursor.fields(chunk, _tstreamerelement_format3, context)
 
-        if self._instance_version <= 2:
+        if self._instance_version is not None and self._instance_version <= 2:
             # FIXME
             # self._fSize = self._fArrayLength * gROOT->GetType(GetTypeName())->Size()
             pass
 
-        if self._instance_version > 3:
+        if self._instance_version is not None and self._instance_version > 3:
             # FIXME
             # if (TestBit(kHasRange)) GetRange(GetTitle(),fXmin,fXmax,fFactor)
             pass
 
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: Any,
+    ) -> None:
         where = len(out)
         out.append(self._serialization)
         if header:
+            assert self._instance_version is not None
             out.insert(
                 where,
                 uproot.serialization.numbytes_version(
@@ -591,7 +666,11 @@ class Model_TStreamerElement(uproot.model.Model):
                 ),
             )
 
-    def _dependencies(self, streamers, out):
+    def _dependencies(
+        self,
+        streamers: Mapping[str, Mapping[int, Any]],
+        out: list[tuple[str, int]],
+    ) -> None:
         pass
 
 
@@ -604,7 +683,13 @@ class Model_TStreamerArtificial(Model_TStreamerElement):
     instead of creating a behavior class to mix in functionality.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
 
         self._bases.append(
@@ -623,23 +708,23 @@ class Model_TStreamerArtificial(Model_TStreamerElement):
 
     def class_code(
         self,
-        streamerinfo,
-        i,
-        elements,
-        read_members,
-        read_member_n,
-        strided_interpretation,
-        awkward_form,
-        fields,
-        formats,
-        dtypes,
-        formats_memberwise,
-        containers,
-        base_names_versions,
-        member_names,
-        class_flags,
-        count_names,
-    ):
+        streamerinfo: Model_TStreamerInfo,
+        i: int,
+        elements: Sequence[Model_TStreamerElement],
+        read_members: list[str],
+        read_member_n: list[str],
+        strided_interpretation: list[str],
+        awkward_form: list[str],
+        fields: list[list[str]],
+        formats: list[list[str]],
+        dtypes: list[str | None],
+        formats_memberwise: list[str],
+        containers: list[str],
+        base_names_versions: list[tuple[str, int | str]],
+        member_names: list[str],
+        class_flags: dict[str, Any],
+        count_names: list[str],
+    ) -> None:
         read_member_n.append(f"        if member_index == {i}:")
 
         message = f"not implemented: class members defined by {type(self).__name__} of type {self.typename} in member {self.name} of class {streamerinfo.name}"
@@ -673,45 +758,45 @@ class Model_TStreamerBase(Model_TStreamerElement):
     """
 
     @property
-    def name(self):
+    def name(self) -> str:
         """
         The name (``fName``) of this ``TStreamerBase``, passed through
         :doc:`uproot.model.classname_regularize`.
         """
-        return uproot.model.classname_regularize(self.member("fName"))
+        return uproot.model.classname_regularize(str(self.member("fName")))
 
     @property
-    def base_version(self):
+    def base_version(self) -> int | str:
         """
         The base version (``fBaseVersion``) of this ``TStreamerBase``.
         """
         if self._members["fBaseVersion"] == -1:
             return "max"
         else:
-            return self._members["fBaseVersion"]
+            return int(self._members["fBaseVersion"])
 
-    def show(self, stream=sys.stdout):
+    def show(self, stream: SupportsWrite = sys.stdout) -> None:
         pass
 
     def class_code(
         self,
-        streamerinfo,
-        i,
-        elements,
-        read_members,
-        read_member_n,
-        strided_interpretation,
-        awkward_form,
-        fields,
-        formats,
-        dtypes,
-        formats_memberwise,
-        containers,
-        base_names_versions,
-        member_names,
-        class_flags,
-        count_names,
-    ):
+        streamerinfo: Model_TStreamerInfo,
+        i: int,
+        elements: Sequence[Model_TStreamerElement],
+        read_members: list[str],
+        read_member_n: list[str],
+        strided_interpretation: list[str],
+        awkward_form: list[str],
+        fields: list[list[str]],
+        formats: list[list[str]],
+        dtypes: list[str | None],
+        formats_memberwise: list[str],
+        containers: list[str],
+        base_names_versions: list[tuple[str, int | str]],
+        member_names: list[str],
+        class_flags: dict[str, Any],
+        count_names: list[str],
+    ) -> None:
         read_member_n.append(f"        if member_index == {i}:")
 
         # AwkwardForth testing B: test_0637's 01,02,08,09,11,12,13,15,16,29,38,45,46,49,50
@@ -744,7 +829,13 @@ class Model_TStreamerBase(Model_TStreamerElement):
 
         base_names_versions.append((self.name, self.base_version))
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
 
         self._bases.append(
@@ -758,21 +849,25 @@ class Model_TStreamerBase(Model_TStreamerElement):
                 concrete=self.concrete,
             )
         )
-        if self._instance_version >= 2:
+        if self._instance_version is not None and self._instance_version >= 2:
             self._members["fBaseVersion"] = cursor.field(
                 chunk, _tstreamerbase_format1, context
             )
 
         self._serialization = _copy_bytes(chunk, start, cursor.index, cursor, context)
 
-    def _dependencies(self, streamers, out):
+    def _dependencies(
+        self,
+        streamers: Mapping[str, Mapping[int, Any]],
+        out: list[tuple[str, int]],
+    ) -> None:
         streamer_versions = streamers.get(self.name)
         if streamer_versions is not None:
             base_version = self.base_version
             streamer = None
             if len(streamer_versions) == 0:
                 pass
-            elif base_version == "max" or base_version not in streamer_versions:
+            elif isinstance(base_version, str) or base_version not in streamer_versions:
                 streamer = streamer_versions[max(streamer_versions)]
             else:
                 streamer = streamer_versions[base_version]
@@ -796,31 +891,31 @@ class Model_TStreamerBasicPointer(Model_TStreamerElement):
     """
 
     @property
-    def count_name(self):
+    def count_name(self) -> str:
         """
         The count name (``fCountName``) of this ``TStreamerBasicPointer``.
         """
-        return self._members["fCountName"]
+        return str(self._members["fCountName"])
 
     def class_code(
         self,
-        streamerinfo,
-        i,
-        elements,
-        read_members,
-        read_member_n,
-        strided_interpretation,
-        awkward_form,
-        fields,
-        formats,
-        dtypes,
-        formats_memberwise,
-        containers,
-        base_names_versions,
-        member_names,
-        class_flags,
-        count_names,
-    ):
+        streamerinfo: Model_TStreamerInfo,
+        i: int,
+        elements: Sequence[Model_TStreamerElement],
+        read_members: list[str],
+        read_member_n: list[str],
+        strided_interpretation: list[str],
+        awkward_form: list[str],
+        fields: list[list[str]],
+        formats: list[list[str]],
+        dtypes: list[str | None],
+        formats_memberwise: list[str],
+        containers: list[str],
+        base_names_versions: list[tuple[str, int | str]],
+        member_names: list[str],
+        class_flags: dict[str, Any],
+        count_names: list[str],
+    ) -> None:
         read_member_n.append(f"        if member_index == {i}:")
 
         read_members.append(f"        tmp = self._dtype{len(dtypes)}")
@@ -892,7 +987,13 @@ class Model_TStreamerBasicPointer(Model_TStreamerElement):
         member_names.append(self.name)
         dtypes.append(_ftype_to_dtype(self.fType - uproot.const.kOffsetP))
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
 
         self._bases.append(
@@ -926,23 +1027,23 @@ class Model_TStreamerBasicType(Model_TStreamerElement):
 
     def class_code(
         self,
-        streamerinfo,
-        i,
-        elements,
-        read_members,
-        read_member_n,
-        strided_interpretation,
-        awkward_form,
-        fields,
-        formats,
-        dtypes,
-        formats_memberwise,
-        containers,
-        base_names_versions,
-        member_names,
-        class_flags,
-        count_names,
-    ):
+        streamerinfo: Model_TStreamerInfo,
+        i: int,
+        elements: Sequence[Model_TStreamerElement],
+        read_members: list[str],
+        read_member_n: list[str],
+        strided_interpretation: list[str],
+        awkward_form: list[str],
+        fields: list[list[str]],
+        formats: list[list[str]],
+        dtypes: list[str | None],
+        formats_memberwise: list[str],
+        containers: list[str],
+        base_names_versions: list[tuple[str, int | str]],
+        member_names: list[str],
+        class_flags: dict[str, Any],
+        count_names: list[str],
+    ) -> None:
         read_member_n.append(f"        if member_index == {i}:")
         if self.typename == "Double32_t":
             # untested as of PR #629
@@ -1100,7 +1201,13 @@ class Model_TStreamerBasicType(Model_TStreamerElement):
 
         member_names.append(self.name)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
 
         self._bases.append(
@@ -1193,31 +1300,31 @@ class Model_TStreamerLoop(Model_TStreamerElement):
     """
 
     @property
-    def count_name(self):
+    def count_name(self) -> str:
         """
         The count name (``fCountName``) of this ``TStreamerLoop``.
         """
-        return self._members["fCountName"]
+        return str(self._members["fCountName"])
 
     def class_code(
         self,
-        streamerinfo,
-        i,
-        elements,
-        read_members,
-        read_member_n,
-        strided_interpretation,
-        awkward_form,
-        fields,
-        formats,
-        dtypes,
-        formats_memberwise,
-        containers,
-        base_names_versions,
-        member_names,
-        class_flags,
-        count_names,
-    ):
+        streamerinfo: Model_TStreamerInfo,
+        i: int,
+        elements: Sequence[Model_TStreamerElement],
+        read_members: list[str],
+        read_member_n: list[str],
+        strided_interpretation: list[str],
+        awkward_form: list[str],
+        fields: list[list[str]],
+        formats: list[list[str]],
+        dtypes: list[str | None],
+        formats_memberwise: list[str],
+        containers: list[str],
+        base_names_versions: list[tuple[str, int | str]],
+        member_names: list[str],
+        class_flags: dict[str, Any],
+        count_names: list[str],
+    ) -> None:
         # untested as of PR #629
         read_members.extend(
             [
@@ -1247,7 +1354,13 @@ class Model_TStreamerLoop(Model_TStreamerElement):
 
         member_names.append(self.name)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
 
         self._bases.append(
@@ -1269,7 +1382,11 @@ class Model_TStreamerLoop(Model_TStreamerElement):
 
         self._serialization = _copy_bytes(chunk, start, cursor.index, cursor, context)
 
-    def _dependencies(self, streamers, out):
+    def _dependencies(
+        self,
+        streamers: Mapping[str, Mapping[int, Any]],
+        out: list[tuple[str, int]],
+    ) -> None:
         streamer_versions = streamers.get(self.typename.rstrip("*"))
         if streamer_versions is not None:
             for streamer in streamer_versions.values():
@@ -1290,38 +1407,38 @@ class Model_TStreamerSTL(Model_TStreamerElement):
     """
 
     @property
-    def stl_type(self):
+    def stl_type(self) -> int:
         """
         The STL type code (``fSTLtype``) of this ``TStreamerSTL``.
         """
-        return self._members["fSTLtype"]
+        return int(self._members["fSTLtype"])
 
     @property
-    def fCtype(self):
+    def fCtype(self) -> int:
         """
         The type code (``fCtype``) of this ``TStreamerSTL``.
         """
-        return self._members["fCtype"]
+        return int(self._members["fCtype"])
 
     def class_code(
         self,
-        streamerinfo,
-        i,
-        elements,
-        read_members,
-        read_member_n,
-        strided_interpretation,
-        awkward_form,
-        fields,
-        formats,
-        dtypes,
-        formats_memberwise,
-        containers,
-        base_names_versions,
-        member_names,
-        class_flags,
-        count_names,
-    ):
+        streamerinfo: Model_TStreamerInfo,
+        i: int,
+        elements: Sequence[Model_TStreamerElement],
+        read_members: list[str],
+        read_member_n: list[str],
+        strided_interpretation: list[str],
+        awkward_form: list[str],
+        fields: list[list[str]],
+        formats: list[list[str]],
+        dtypes: list[str | None],
+        formats_memberwise: list[str],
+        containers: list[str],
+        base_names_versions: list[tuple[str, int | str]],
+        member_names: list[str],
+        class_flags: dict[str, Any],
+        count_names: list[str],
+    ) -> None:
         read_member_n.append(f"        if member_index == {i}:")
 
         stl_container = uproot.interpretation.identify.parse_typename(
@@ -1357,7 +1474,13 @@ class Model_TStreamerSTL(Model_TStreamerElement):
         containers.append(stl_container)
         member_names.append(self.name)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
         self._bases.append(
             Model_TStreamerElement.read(
@@ -1400,7 +1523,13 @@ class Model_TStreamerSTLstring(Model_TStreamerSTL):
     instead of creating a behavior class to mix in functionality.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
 
         self._bases.append(
@@ -1425,25 +1554,32 @@ class TStreamerPointerTypes:
     :doc:`uproot.streamers.Model_TStreamerObjectPointer`.
     """
 
+    if TYPE_CHECKING:
+        _file: uproot.reading.CommonFileMethods | None
+        concrete: uproot.model.Model
+        fType: int
+        name: str
+        typename: str
+
     def class_code(
         self,
-        streamerinfo,
-        i,
-        elements,
-        read_members,
-        read_member_n,
-        strided_interpretation,
-        awkward_form,
-        fields,
-        formats,
-        dtypes,
-        formats_memberwise,
-        containers,
-        base_names_versions,
-        member_names,
-        class_flags,
-        count_names,
-    ):
+        streamerinfo: Model_TStreamerInfo,
+        i: int,
+        elements: Sequence[Model_TStreamerElement],
+        read_members: list[str],
+        read_member_n: list[str],
+        strided_interpretation: list[str],
+        awkward_form: list[str],
+        fields: list[list[str]],
+        formats: list[list[str]],
+        dtypes: list[str | None],
+        formats_memberwise: list[str],
+        containers: list[str],
+        base_names_versions: list[tuple[str, int | str]],
+        member_names: list[str],
+        class_flags: dict[str, Any],
+        count_names: list[str],
+    ) -> None:
         read_member_n.append(f"        if member_index == {i}:")
 
         if self.fType == uproot.const.kObjectp or self.fType == uproot.const.kAnyp:
@@ -1504,7 +1640,11 @@ class TStreamerPointerTypes:
 
         member_names.append(self.name)
 
-    def _dependencies(self, streamers, out):
+    def _dependencies(
+        self,
+        streamers: Mapping[str, Mapping[int, Any]],
+        out: list[tuple[str, int]],
+    ) -> None:
         streamer_versions = streamers.get(self.typename.rstrip("*"))
         if streamer_versions is not None:
             for streamer in streamer_versions.values():
@@ -1521,7 +1661,13 @@ class Model_TStreamerObjectAnyPointer(TStreamerPointerTypes, Model_TStreamerElem
     instead of creating a behavior class to mix in functionality.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
 
         self._bases.append(
@@ -1548,7 +1694,13 @@ class Model_TStreamerObjectPointer(TStreamerPointerTypes, Model_TStreamerElement
     instead of creating a behavior class to mix in functionality.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
 
         self._bases.append(
@@ -1574,25 +1726,31 @@ class TStreamerObjectTypes:
     :doc:`uproot.streamers.Model_TStreamerString`.
     """
 
+    if TYPE_CHECKING:
+        _file: uproot.reading.CommonFileMethods | None
+        concrete: uproot.model.Model
+        name: str
+        typename: str
+
     def class_code(
         self,
-        streamerinfo,
-        i,
-        elements,
-        read_members,
-        read_member_n,
-        strided_interpretation,
-        awkward_form,
-        fields,
-        formats,
-        dtypes,
-        formats_memberwise,
-        containers,
-        base_names_versions,
-        member_names,
-        class_flags,
-        count_names,
-    ):
+        streamerinfo: Model_TStreamerInfo,
+        i: int,
+        elements: Sequence[Model_TStreamerElement],
+        read_members: list[str],
+        read_member_n: list[str],
+        strided_interpretation: list[str],
+        awkward_form: list[str],
+        fields: list[list[str]],
+        formats: list[list[str]],
+        dtypes: list[str | None],
+        formats_memberwise: list[str],
+        containers: list[str],
+        base_names_versions: list[tuple[str, int | str]],
+        member_names: list[str],
+        class_flags: dict[str, Any],
+        count_names: list[str],
+    ) -> None:
         read_member_n.append(f"        if member_index == {i}:")
 
         # AwkwardForth testing J: test_0637's 01,02,29,45,46,49,50,56
@@ -1618,7 +1776,11 @@ class TStreamerObjectTypes:
 
         member_names.append(self.name)
 
-    def _dependencies(self, streamers, out):
+    def _dependencies(
+        self,
+        streamers: Mapping[str, Mapping[int, Any]],
+        out: list[tuple[str, int]],
+    ) -> None:
         streamer_versions = streamers.get(self.typename.rstrip("*"))
         if streamer_versions is not None:
             for streamer in streamer_versions.values():
@@ -1635,7 +1797,13 @@ class Model_TStreamerObject(TStreamerObjectTypes, Model_TStreamerElement):
     instead of creating a behavior class to mix in functionality.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
 
         self._bases.append(
@@ -1661,7 +1829,13 @@ class Model_TStreamerObjectAny(TStreamerObjectTypes, Model_TStreamerElement):
     instead of creating a behavior class to mix in functionality.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
 
         self._bases.append(
@@ -1688,7 +1862,13 @@ class Model_TStreamerString(TStreamerObjectTypes, Model_TStreamerElement):
     instead of creating a behavior class to mix in functionality.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         start = cursor.index
 
         self._bases.append(

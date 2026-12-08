@@ -10,14 +10,29 @@ previously read objects.
 
 from __future__ import annotations
 
+__lazy_modules__ = {"collections.abc"}
+
 import struct
 import sys
+from collections.abc import Iterator, MutableMapping
+from typing import TYPE_CHECKING, Any, TextIO
 
 import numpy
 
 import uproot
+import uproot.const
 
-scope = {
+if TYPE_CHECKING:
+    import numpy.typing as npt
+
+    import uproot._awkwardforth
+    import uproot.interpretation.objects
+    import uproot.model
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
+
+scope: dict[str, Any] = {
     "struct": struct,
     "numpy": numpy,
     "uproot": uproot,
@@ -33,11 +48,11 @@ _kClassMask = int(uproot.const.kClassMask)
 _kNewClassTag = int(uproot.const.kNewClassTag)
 
 
-def _actually_compile(class_code, new_scope):
+def _actually_compile(class_code: str, new_scope: dict[str, Any]) -> None:
     exec(compile(class_code, "<dynamic>", "exec"), new_scope)
 
 
-def _yield_all_behaviors(cls, c):
+def _yield_all_behaviors(cls: type[Any], c: Any) -> Iterator[type[Any]]:
     behavior_cls = uproot.behavior_of(uproot.model.classname_decode(cls.__name__)[0])
     if behavior_cls is not None:
         yield behavior_cls
@@ -46,7 +61,12 @@ def _yield_all_behaviors(cls, c):
             yield from _yield_all_behaviors(c(base_name, base_version), c)
 
 
-def compile_class(file, classes, class_code, class_name):
+def compile_class(
+    file: uproot.reading.ReadOnlyFile,
+    classes: MutableMapping[str, type[Any]],
+    class_code: str,
+    class_name: str,
+) -> type[Any]:
     """
     Args:
         file (:doc:`uproot.reading.ReadOnlyFile`): File to use to generate
@@ -65,14 +85,14 @@ def compile_class(file, classes, class_code, class_name):
     for cls in classes.values():
         new_scope[cls.__name__] = cls
 
-    def c(name, version=None):
+    def c(name: str, version: int | None = None) -> type[Any]:
         name = uproot.model.classname_regularize(name)
         cls = new_scope.get(uproot.model.classname_encode(name, version))
         if cls is None:
             cls = new_scope.get(uproot.model.classname_encode(name))
         if cls is None:
             cls = file.class_named(name, version)
-        return cls
+        return cls  # type: ignore[no-any-return]
 
     new_scope["c"] = c
     new_scope["af"] = uproot._awkwardforth
@@ -86,8 +106,9 @@ def compile_class(file, classes, class_code, class_name):
     except SyntaxError as err:
         raise SyntaxError(class_code + "\n\n" + str(err)) from err
 
-    out = new_scope[class_name]
-    out.class_code = class_code
+    out: type[Any] = new_scope[class_name]
+    out_any: Any = out
+    out_any.class_code = class_code
     out.__module__ = "uproot.dynamic"
     setattr(uproot.dynamic, out.__name__, out)
 
@@ -96,7 +117,7 @@ def compile_class(file, classes, class_code, class_name):
         bad for cls in behaviors if hasattr(cls, "no_inherit") for bad in cls.no_inherit
     )
     behaviors = tuple(cls for cls in behaviors if cls not in exclude)
-    out.behaviors = behaviors
+    out_any.behaviors = behaviors
 
     if len(behaviors) != 0:
         out = uproot._util.new_class(out.__name__, (*behaviors, out), {})
@@ -108,7 +129,12 @@ _numbytes_version_1 = struct.Struct(">IH")
 _numbytes_version_2 = struct.Struct(">H")
 
 
-def numbytes_version(chunk, cursor, context, move=True):
+def numbytes_version(
+    chunk: uproot.source.chunk.Chunk,
+    cursor: uproot.source.cursor.Cursor,
+    context: MutableMapping[str, Any],
+    move: bool = True,
+) -> tuple[int | None, int, bool]:
     """
     Args:
         chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -154,8 +180,14 @@ def numbytes_version(chunk, cursor, context, move=True):
 
 
 def numbytes_check(
-    chunk, start_cursor, stop_cursor, num_bytes, classname, context, file_path
-):
+    chunk: uproot.source.chunk.Chunk,
+    start_cursor: uproot.source.cursor.Cursor,
+    stop_cursor: uproot.source.cursor.Cursor,
+    num_bytes: int | None,
+    classname: str,
+    context: MutableMapping[str, Any],
+    file_path: str | None,
+) -> None:
     """
     Args:
         chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -191,7 +223,15 @@ def numbytes_check(
 _read_object_any_format1 = struct.Struct(">I")
 
 
-def read_object_any(chunk, cursor, context, file, selffile, parent, as_class=None):
+def read_object_any(
+    chunk: uproot.source.chunk.Chunk,
+    cursor: uproot.source.cursor.Cursor,
+    context: MutableMapping[str, Any],
+    file: uproot.reading.ReadOnlyFile,
+    selffile: uproot.reading.CommonFileMethods | None,
+    parent: Any,
+    as_class: type[uproot.model.Model] | None = None,
+) -> Any:
     """
     Args:
         chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -351,18 +391,26 @@ class DeserializationError(Exception):
     * :ref:`uproot.deserialization.DeserializationError.partial_object`
     """
 
-    def __init__(self, message, chunk, cursor, context, file_path):
+    def __init__(
+        self,
+        message: str,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file_path: str | None,
+    ) -> None:
         self.message = message
         self.chunk = chunk
         self.cursor = cursor
-        self.context = context
+        self.context: MutableMapping[str, Any] = context
         self.file_path = file_path
 
-    def __str__(self):
-        lines = []
+    def __str__(self) -> str:
+        lines: list[str] = []
         indent = "    "
-        last = None
-        for obj in self.context.get("breadcrumbs", ()):
+        last: Any = None
+        breadcrumbs: Any = self.context.get("breadcrumbs", ())
+        for obj in breadcrumbs:
             lines.append(
                 "{}{} version {} as {}.{} ({} bytes)".format(
                     indent,
@@ -419,9 +467,11 @@ class DeserializationError(Exception):
 
         in_parent = ""
         if "TBranch" in self.context:
-            in_parent = "\nin TBranch {}".format(self.context["TBranch"].object_path)
+            tbranch: Any = self.context["TBranch"]
+            in_parent = f"\nin TBranch {tbranch.object_path}"
         elif "TKey" in self.context:
-            in_parent = "\nin object {}".format(self.context["TKey"].object_path)
+            tkey: Any = self.context["TKey"]
+            in_parent = f"\nin object {tkey.object_path}"
 
         if len(lines) == 0:
             return f"""{self.message}
@@ -435,8 +485,13 @@ in file {self.file_path}{in_parent}"""
 in file {}{}""".format("\n".join(lines), self.message, self.file_path, in_parent)
 
     def debug(
-        self, skip_bytes=0, limit_bytes=None, dtype=None, offset=0, stream=sys.stdout
-    ):
+        self,
+        skip_bytes: int = 0,
+        limit_bytes: int | None = None,
+        dtype: npt.DTypeLike | None = None,
+        offset: int = 0,
+        stream: TextIO = sys.stdout,
+    ) -> None:
         """
         Args:
             skip_bytes (int): Number of bytes to skip before presenting the
@@ -490,7 +545,9 @@ in file {}{}""".format("\n".join(lines), self.message, self.file_path, in_parent
             stream=stream,
         )
 
-    def debug_array(self, skip_bytes=0, dtype=np_uint8):
+    def debug_array(
+        self, skip_bytes: int = 0, dtype: npt.DTypeLike = np_uint8
+    ) -> npt.NDArray[Any]:
         """
         Args:
             skip_bytes (int): Number of bytes to skip before presenting the
@@ -504,14 +561,14 @@ in file {}{}""".format("\n".join(lines), self.message, self.file_path, in_parent
         Like :ref:`uproot.deserialization.DeserializationError.debug`, but
         returns a NumPy array for further inspection.
         """
-        dtype = numpy.dtype(dtype)
+        dt = numpy.dtype(dtype)
         cursor = self.cursor.copy()
         cursor.skip(skip_bytes)
         out = self.chunk.remainder(cursor.index, cursor, self.context)
-        return out[: (len(out) // dtype.itemsize) * dtype.itemsize].view(dtype)
+        return out[: (len(out) // dt.itemsize) * dt.itemsize].view(dt)
 
     @property
-    def partial_object(self):
+    def partial_object(self) -> Any:
         """
         The object, partially filled, which may contain some clues as to what
         went wrong.

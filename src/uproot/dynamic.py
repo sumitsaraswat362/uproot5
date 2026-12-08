@@ -15,12 +15,17 @@ classes, which are used as a container in which data from pickled
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 
-def __getattr__(name):
+if TYPE_CHECKING:
+    import uproot.model
+
+
+def __getattr__(name: str) -> type[uproot.model.DynamicModel]:
     import uproot
 
     g = globals()
     if name not in g:
         g[name] = uproot._util.new_class(name, (uproot.model.DynamicModel,), {})
 
-    return g[name]
+    return g[name]  # type: ignore[no-any-return]

@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     import hist
     import numpy
     import numpy.typing as npt
-    import pandas as pd  # type: ignore[import-untyped]
+    import pandas as pd
 
     import uproot.interpretation.library
 
@@ -69,7 +69,12 @@ class ExecutorProtocol(Protocol):
     def submit(self, task: Callable[..., Any], *args: Any, **kwargs: Any) -> Any: ...
 
 
+class SupportsWrite(Protocol):
+    def write(self, data: str, /) -> Any: ...
+
+
 class CallableWithDefaults(Protocol):
+    __name__: str
     defaults: dict[str, Any]
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
@@ -101,6 +106,7 @@ __all__ = [
     "PathLike",
     "ReadableBinaryProtocol",
     "RenameLike",
+    "SupportsWrite",
     "WritableBinaryProtocol",
     "attach_defaults",
 ]

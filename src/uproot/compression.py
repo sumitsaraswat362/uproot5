@@ -7,9 +7,11 @@ as functions for compressing and decompressing a :doc:`uproot.source.chunk.Chunk
 
 from __future__ import annotations
 
-__lazy_modules__ = {"cramjam", "numpy", "xxhash"}
+__lazy_modules__ = {"collections.abc", "cramjam", "numpy", "xxhash"}
 
 import struct
+from collections.abc import MutableMapping
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import cramjam
 import numpy
@@ -18,20 +20,37 @@ import xxhash
 import uproot
 import uproot.const
 
+if TYPE_CHECKING:
+    import numpy.typing as npt
+
+    import uproot.source.chunk
+    import uproot.source.cursor
+
 
 class Compression:
     """
     Abstract class for objects that describe compression algorithms and levels.
     """
 
-    def __init__(self, level):
-        self.level = level
+    _level: int
 
-    def __repr__(self):
+    if TYPE_CHECKING:
+        name: str
+        _2byte: bytes
+        _method: bytes
+
+        def compress(
+            self, data: bytes | bytearray | memoryview | npt.NDArray[Any]
+        ) -> bytes: ...
+
+    def __init__(self, level: int) -> None:
+        self.level = level  # type: ignore[misc]
+
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._level})"
 
     @classmethod
-    def from_code(cls, code):
+    def from_code(cls, code: int) -> Compression | None:
         """
         Constructs a :doc:`uproot.compression.Compression` from a raw
         ``fCompress`` integer.
@@ -39,7 +58,7 @@ class Compression:
         return cls.from_code_pair(code // 100, code % 100)
 
     @classmethod
-    def from_code_pair(cls, algorithm, level):
+    def from_code_pair(cls, algorithm: int, level: int) -> Compression | None:
         """
         Constructs a :doc:`uproot.compression.Compression` from a pair of
         integers representing ``algorithm`` and ``level``.
@@ -52,7 +71,7 @@ class Compression:
             raise ValueError(f"unrecognized compression algorithm code: {algorithm}")
 
     @property
-    def code(self):
+    def code(self) -> int:
         """
         This :doc:`uproot.compression.Compression` as a raw ``fCompress``
         integer.
@@ -61,7 +80,7 @@ class Compression:
         return algorithm * 100 + level
 
     @property
-    def code_pair(self):
+    def code_pair(self) -> tuple[int, int]:
         """
         This :doc:`uproot.compression.Compression` as a 2-tuple of integers
         representing algorithm and level.
@@ -73,14 +92,14 @@ class Compression:
             raise ValueError(f"unrecognized compression type: {type(self)}")
 
     @property
-    def level(self):
+    def level(self) -> int:
         """
         The compression level: 0 is uncompressed, 1 is minimally compressed, and
         higher levels increase compression. (See specific algorithms for maximum values.)
         """
         return self._level
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, Compression):
             return self.name == other.name and self.level == other.level
         else:
@@ -88,12 +107,12 @@ class Compression:
 
 
 class _DecompressZLIB:
-    name = "ZLIB"
-    _2byte = b"ZL"
-    _method = b"\x08"
-    library = "zlib"  # options: "zlib", "isal", "deflate"
+    name: str = "ZLIB"
+    _2byte: bytes = b"ZL"
+    _method: bytes = b"\x08"
+    library: str = "zlib"  # options: "zlib", "isal", "deflate"
 
-    def decompress(self, data: bytes, uncompressed_bytes=None) -> bytes:
+    def decompress(self, data: bytes, uncompressed_bytes: int | None = None) -> bytes:
         if uncompressed_bytes is None:
             raise ValueError(
                 "zlib decompression requires the number of uncompressed bytes"
@@ -105,11 +124,11 @@ class _DecompressZLIB:
 
         elif self.library == "isal":
             isal_zlib = uproot.extras.isal().isal_zlib
-            return isal_zlib.decompress(data, bufsize=uncompressed_bytes)
+            return bytes(isal_zlib.decompress(data, bufsize=uncompressed_bytes))
 
         elif self.library == "deflate":
             deflate = uproot.extras.deflate()
-            return deflate.zlib_decompress(data, uncompressed_bytes)
+            return bytes(deflate.zlib_decompress(data, uncompressed_bytes))
 
         else:
             raise ValueError(
@@ -133,12 +152,12 @@ class ZLIB(Compression, _DecompressZLIB):
     If ``ZLIB.library`` is ``"deflate"``, Uproot uses ``deflate.deflate_zlib``.
     """
 
-    def __init__(self, level):
+    def __init__(self, level: int) -> None:
         _DecompressZLIB.__init__(self)
         Compression.__init__(self, level)
 
     @property
-    def level(self):
+    def level(self) -> int:
         """
         The compression level: 0 is uncompressed, 1 is minimally compressed, and
         9 is maximally compressed.
@@ -150,18 +169,21 @@ class ZLIB(Compression, _DecompressZLIB):
         return self._level
 
     @level.setter
-    def level(self, value):
+    def level(self, value: int) -> None:
         if not uproot._util.isint(value):
             raise TypeError("Compression level must be an integer")
         if not 0 <= value <= 9:
             raise ValueError("Compression level must be between 0 and 9 (inclusive)")
         self._level = int(value)
 
-    def compress(self, data: bytes) -> bytes:
+    def compress(
+        self, data: bytes | bytearray | memoryview | npt.NDArray[Any]
+    ) -> bytes:
+        buf: Any = data
         if self.library == "zlib":
             import zlib
 
-            return zlib.compress(data, level=self._level)
+            return zlib.compress(buf, level=self._level)
 
         elif self.library == "isal":
             isal_zlib = uproot.extras.isal().isal_zlib
@@ -170,7 +192,7 @@ class ZLIB(Compression, _DecompressZLIB):
                     'ZLIB.library="isal", and therefore requesting no compression '
                     "implicitly with level 0 is not allowed."
                 )
-            return isal_zlib.compress(data, level=round(self._level / 3))
+            return bytes(isal_zlib.compress(buf, level=round(self._level / 3)))
 
         elif self.library == "deflate":
             deflate = uproot.extras.deflate()
@@ -179,7 +201,7 @@ class ZLIB(Compression, _DecompressZLIB):
                     'ZLIB.library="deflate", and therefore requesting no compression '
                     "implicitly with level 0 is not allowed."
                 )
-            return deflate.zlib_compress(data, round(self._level))
+            return bytes(deflate.zlib_compress(buf, round(self._level)))
 
         else:
             raise ValueError(
@@ -188,23 +210,23 @@ class ZLIB(Compression, _DecompressZLIB):
 
 
 class _DecompressLZMA:
-    name = "LZMA"
-    _2byte = b"XZ"
-    _method = b"\x00"
+    name: str = "LZMA"
+    _2byte: bytes = b"XZ"
+    _method: bytes = b"\x00"
 
-    def decompress(self, data: bytes, uncompressed_bytes=None) -> bytes:
-        lzma = getattr(cramjam, "xz", None) or getattr(
+    def decompress(self, data: bytes, uncompressed_bytes: int | None = None) -> bytes:
+        lzma: Any = getattr(cramjam, "xz", None) or getattr(
             getattr(cramjam, "experimental", None), "lzma", None
         )
         if lzma is None:
-            import lzma
+            import lzma as std_lzma
 
-            return lzma.decompress(data)
+            return std_lzma.decompress(data)
         if uncompressed_bytes is None:
             raise ValueError(
                 "lzma decompression requires the number of uncompressed bytes"
             )
-        return lzma.decompress(data, output_len=uncompressed_bytes)
+        return bytes(lzma.decompress(data, output_len=uncompressed_bytes))
 
 
 class LZMA(Compression, _DecompressLZMA):
@@ -218,12 +240,12 @@ class LZMA(Compression, _DecompressLZMA):
     Uproot uses ``lzma`` from the ``cramjam`` package.
     """
 
-    def __init__(self, level):
+    def __init__(self, level: int) -> None:
         _DecompressLZMA.__init__(self)
         Compression.__init__(self, level)
 
     @property
-    def level(self):
+    def level(self) -> int:
         """
         The compression level: 0 is uncompressed, 1 is minimally compressed, and
         9 is maximally compressed.
@@ -231,34 +253,39 @@ class LZMA(Compression, _DecompressLZMA):
         return self._level
 
     @level.setter
-    def level(self, value):
+    def level(self, value: int) -> None:
         if not uproot._util.isint(value):
             raise TypeError("Compression level must be an integer")
         if not 0 <= value <= 9:
             raise ValueError("Compression level must be between 0 and 9 (inclusive)")
         self._level = int(value)
 
-    def compress(self, data: bytes) -> bytes:
-        lzma = getattr(cramjam, "xz", None) or getattr(
+    def compress(
+        self, data: bytes | bytearray | memoryview | npt.NDArray[Any]
+    ) -> bytes:
+        buf: Any = data
+        lzma: Any = getattr(cramjam, "xz", None) or getattr(
             getattr(cramjam, "experimental", None), "lzma", None
         )
         if lzma is None:
-            import lzma
-        return lzma.compress(data, preset=self._level)
+            import lzma as std_lzma
+
+            return std_lzma.compress(buf, preset=self._level)
+        return bytes(lzma.compress(buf, preset=self._level))
 
 
 class _DecompressLZ4:
-    name = "LZ4"
-    _2byte = b"L4"
-    _method = b"\x01"
+    name: str = "LZ4"
+    _2byte: bytes = b"L4"
+    _method: bytes = b"\x01"
 
-    def decompress(self, data: bytes, uncompressed_bytes=None) -> bytes:
+    def decompress(self, data: bytes, uncompressed_bytes: int | None = None) -> bytes:
         lz4 = cramjam.lz4
         if uncompressed_bytes is None:
             raise ValueError(
                 "lz4 block decompression requires the number of uncompressed bytes"
             )
-        return lz4.decompress_block(data, output_len=uncompressed_bytes)
+        return bytes(lz4.decompress_block(data, output_len=uncompressed_bytes))
 
 
 class LZ4(Compression, _DecompressLZ4):
@@ -273,12 +300,12 @@ class LZ4(Compression, _DecompressLZ4):
     The ``cramjam`` and ``xxhash`` libraries must be installed.
     """
 
-    def __init__(self, level):
+    def __init__(self, level: int) -> None:
         _DecompressLZ4.__init__(self)
         Compression.__init__(self, level)
 
     @property
-    def level(self):
+    def level(self) -> int:
         """
         The compression level: 0 is uncompressed, 1 is minimally compressed, and
         12 is maximally compressed.
@@ -286,30 +313,33 @@ class LZ4(Compression, _DecompressLZ4):
         return self._level
 
     @level.setter
-    def level(self, value):
+    def level(self, value: int) -> None:
         if not uproot._util.isint(value):
             raise TypeError("Compression level must be an integer")
         if not 0 <= value <= 12:
             raise ValueError("Compression level must be between 0 and 12 (inclusive)")
         self._level = int(value)
 
-    def compress(self, data: bytes) -> bytes:
+    def compress(
+        self, data: bytes | bytearray | memoryview | npt.NDArray[Any]
+    ) -> bytes:
+        buf: Any = data
         lz4 = cramjam.lz4
-        return lz4.compress_block(data, compression=self._level, store_size=False)
+        return bytes(lz4.compress_block(buf, compression=self._level, store_size=False))
 
 
 class _DecompressZSTD:
-    name = "ZSTD"
-    _2byte = b"ZS"
-    _method = b"\x01"
+    name: str = "ZSTD"
+    _2byte: bytes = b"ZS"
+    _method: bytes = b"\x01"
 
-    def decompress(self, data: bytes, uncompressed_bytes=None) -> bytes:
+    def decompress(self, data: bytes, uncompressed_bytes: int | None = None) -> bytes:
         zstd = cramjam.zstd
         if uncompressed_bytes is None:
             raise ValueError(
                 "zstd block decompression requires the number of uncompressed bytes"
             )
-        return zstd.decompress(data, output_len=uncompressed_bytes)
+        return bytes(zstd.decompress(data, output_len=uncompressed_bytes))
 
 
 class ZSTD(Compression, _DecompressZSTD):
@@ -326,13 +356,13 @@ class ZSTD(Compression, _DecompressZSTD):
     The ``cramjam`` library must be installed.
     """
 
-    def __init__(self, level):
+    def __init__(self, level: int) -> None:
         _DecompressZSTD.__init__(self)
         Compression.__init__(self, level)
-        self._compressor = None
+        self._compressor: Any = None
 
     @property
-    def level(self):
+    def level(self) -> int:
         """
         The ROOT compression level: 0 is uncompressed, 1 is minimally
         compressed, and 11 is maximally compressed. It is doubled for Zstandard
@@ -341,7 +371,7 @@ class ZSTD(Compression, _DecompressZSTD):
         return self._level
 
     @level.setter
-    def level(self, value):
+    def level(self, value: int) -> None:
         if not uproot._util.isint(value):
             raise TypeError("Compression level must be an integer")
         if not 0 <= value <= 22:
@@ -358,12 +388,15 @@ class ZSTD(Compression, _DecompressZSTD):
         """
         return min(2 * self._level, 22)
 
-    def compress(self, data: bytes) -> bytes:
+    def compress(
+        self, data: bytes | bytearray | memoryview | npt.NDArray[Any]
+    ) -> bytes:
+        buf: Any = data
         zstd = cramjam.zstd
-        return zstd.compress(data, level=self.backend_level)
+        return bytes(zstd.compress(buf, level=self.backend_level))
 
 
-algorithm_codes = {
+algorithm_codes: dict[int, type[Compression]] = {
     uproot.const.kZLIB: ZLIB,
     uproot.const.kLZMA: LZMA,
     uproot.const.kLZ4: LZ4,
@@ -379,9 +412,30 @@ _decompress_header_format = struct.Struct("2sBBBBBBB")
 _decompress_checksum_format = struct.Struct(">Q")
 
 
-def decompress(
-    chunk, cursor, context, compressed_bytes, uncompressed_bytes, block_info=None
-):
+class _DecompressCallable(Protocol):
+    __name__: str
+    hook_before_block: Any
+    hook_after_block: Any
+
+    def __call__(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        compressed_bytes: int,
+        uncompressed_bytes: int,
+        block_info: list[tuple[str, int, int]] | None = None,
+    ) -> uproot.source.chunk.Chunk: ...
+
+
+def _decompress(
+    chunk: uproot.source.chunk.Chunk,
+    cursor: uproot.source.cursor.Cursor,
+    context: MutableMapping[str, Any],
+    compressed_bytes: int,
+    uncompressed_bytes: int,
+    block_info: list[tuple[str, int, int]] | None = None,
+) -> uproot.source.chunk.Chunk:
     """
     Args:
         chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -409,6 +463,9 @@ def decompress(
     start = cursor.copy()
     filled = 0
     num_blocks = 0
+
+    decompressor: _DecompressZLIB | _DecompressLZMA | _DecompressLZ4 | _DecompressZSTD
+    output: Any = None
 
     while cursor.displacement(start) < compressed_bytes:
         decompress.hook_before_block(
@@ -520,14 +577,16 @@ in file {chunk.source.file_path}"""
     return uproot.source.chunk.Chunk.wrap(chunk.source, output)
 
 
-def hook_before_block(**kwargs):
+def hook_before_block(**kwargs: Any) -> None:
     pass
 
 
-def hook_after_block(**kwargs):
+def hook_after_block(**kwargs: Any) -> None:
     pass
 
 
+decompress: _DecompressCallable = cast(_DecompressCallable, _decompress)
+decompress.__name__ = "decompress"
 decompress.hook_before_block = hook_before_block
 decompress.hook_after_block = hook_after_block
 
@@ -535,7 +594,10 @@ _3BYTE_MAX = 2**24 - 1
 _4byte = struct.Struct("<I")  # compressed sizes are 3-byte little endian!
 
 
-def compress(data: bytes, compression: Compression) -> bytes:
+def compress(
+    data: bytes | bytearray | memoryview | npt.NDArray[Any],
+    compression: Compression | None,
+) -> bytes | bytearray | memoryview | npt.NDArray[Any]:
     """
     Args:
         data (bytes, memoryview, or NumPy array): Data to compress.
@@ -558,11 +620,11 @@ def compress(data: bytes, compression: Compression) -> bytes:
     if compression is None or compression.level == 0:
         return data
 
-    out = []
-    next = data
+    out: list[bytes] = []
+    remaining: Any = data
 
-    while len(next) > 0:
-        block, next = next[:_3BYTE_MAX], next[_3BYTE_MAX:]
+    while len(remaining) > 0:
+        block, remaining = remaining[:_3BYTE_MAX], remaining[_3BYTE_MAX:]
 
         compressed = compression.compress(block)
         len_compressed = len(compressed)
@@ -597,9 +659,9 @@ def compress(data: bytes, compression: Compression) -> bytes:
 
         out.append(compressed)
 
-    out = b"".join(out)
+    result = b"".join(out)
 
-    if len(out) < len(data):
-        return out
+    if len(result) < len(data):
+        return result
     else:
         return data

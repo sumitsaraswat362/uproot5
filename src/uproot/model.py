@@ -19,19 +19,34 @@ version.
 
 from __future__ import annotations
 
-__lazy_modules__ = {"weakref"}
+__lazy_modules__ = {"collections.abc", "weakref"}
 
 import functools
 import re
 import sys
 import threading
 import weakref
+from collections.abc import Mapping, MutableMapping
+from typing import TYPE_CHECKING, Any, Self, overload
 
 import numpy
 
 import uproot
 
-bootstrap_classnames = [
+if TYPE_CHECKING:
+    from types import TracebackType
+
+    import numpy.typing as npt
+
+    import uproot._awkwardforth
+    import uproot.interpretation.objects
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
+    import uproot.streamers
+    from uproot._typing import AwkwardForm, SupportsWrite
+
+bootstrap_classnames: list[str] = [
     "TStreamerInfo",
     "TStreamerElement",
     "TStreamerArtificial",
@@ -59,7 +74,7 @@ never_from_streamers = [
 np_uint8 = numpy.dtype("u1")
 
 
-def bootstrap_classes():
+def bootstrap_classes() -> dict[str, Any]:
     """
     Returns the basic classes that are needed to load other classes (streamers,
     TList, TObjArray, TObjString).
@@ -69,14 +84,14 @@ def bootstrap_classes():
     import uproot.models.TObjString
     import uproot.streamers
 
-    custom_classes = {}
+    custom_classes: dict[str, Any] = {}
     for classname in bootstrap_classnames:
         custom_classes[classname] = uproot.classes[classname]
 
     return custom_classes
 
 
-def reset_classes():
+def reset_classes() -> None:
     """
     Removes all classes from ``uproot.classes`` and ``uproot.unknown_classes``
     and refills ``uproot.classes`` with original versions of these classes.
@@ -142,17 +157,21 @@ _classname_decode_version = re.compile(rb".*_v([0-9]+)$")
 _classname_decode_pattern = re.compile(rb"_(([0-9a-f][0-9a-f])+)_")
 
 
-def _classname_decode_convert(hex_characters):
+def _classname_decode_convert(hex_characters: re.Match[bytes]) -> bytes:
     g = hex_characters.group(1)
     return bytes(int(g[i : i + 2], 16) for i in range(0, len(g), 2))
 
 
-def _classname_encode_convert(bad_characters):
+def _classname_encode_convert(bad_characters: re.Match[bytes]) -> bytes:
     g = bad_characters.group(0)
     return b"_" + b"".join(f"{x:02x}".encode() for x in g) + b"_"
 
 
-def classname_regularize(classname):
+@overload
+def classname_regularize(classname: str) -> str: ...
+@overload
+def classname_regularize(classname: None) -> None: ...
+def classname_regularize(classname: str | None) -> str | None:
     """
     Removes spaces around ``<``, ``>``, and ``::`` characters in a classname
     so that they can be matched by string name.
@@ -177,7 +196,7 @@ def classname_regularize(classname):
 
 
 @functools.lru_cache(maxsize=1024)
-def classname_decode(encoded_classname):
+def classname_decode(encoded_classname: str) -> tuple[str, int | None]:
     """
     Converts a Python (encoded) classname, such as ``Model_Some_3a3a_Thing``
     into a C++ (decoded) classname, such as ``Some::Thing``.
@@ -210,7 +229,9 @@ def classname_decode(encoded_classname):
     return out.decode(), version
 
 
-def classname_encode(classname, version=None, unknown=False):
+def classname_encode(
+    classname: str, version: int | None = None, unknown: bool = False
+) -> str:
     """
     Converts a C++ (decoded) classname, such as ``Some::Thing`` into a Python
     classname (encoded), such as ``Model_Some_3a3a_Thing``.
@@ -238,7 +259,7 @@ def classname_encode(classname, version=None, unknown=False):
     return prefix + out.decode() + v
 
 
-def classname_version(encoded_classname):
+def classname_version(encoded_classname: str) -> int | None:
     """
     Extracts a version number from a Python (encoded) classname, if it has one.
 
@@ -258,7 +279,11 @@ def classname_version(encoded_classname):
             return int(m.group(1))
 
 
-def class_named(classname, version=None, custom_classes=None):
+def class_named(
+    classname: str,
+    version: int | None = None,
+    custom_classes: MutableMapping[str, Any] | None = None,
+) -> type[Any]:
     """
     Returns a class with a given C++ (decoded) classname.
 
@@ -281,6 +306,7 @@ def class_named(classname, version=None, custom_classes=None):
 
     No classes are created if a class is not found (an error is raised).
     """
+    classes: MutableMapping[str, Any]
     if custom_classes is None:
         classes = uproot.classes
         where = "uproot.classes"
@@ -305,7 +331,11 @@ def class_named(classname, version=None, custom_classes=None):
         return cls
 
 
-def has_class_named(classname, version=None, custom_classes=None):
+def has_class_named(
+    classname: str,
+    version: int | None = None,
+    custom_classes: MutableMapping[str, Any] | None = None,
+) -> bool:
     """
     Returns True if :doc:`uproot.model.class_named` would find a class,
     False if it would raise an exception.
@@ -320,7 +350,9 @@ def has_class_named(classname, version=None, custom_classes=None):
         return True
 
 
-def maybe_custom_classes(classname, custom_classes):
+def maybe_custom_classes(
+    classname: str, custom_classes: MutableMapping[str, Any] | None
+) -> MutableMapping[str, Any]:
     """
     Passes through ``custom_classes`` if it is not None; returns
     ``uproot.classes`` otherwise.
@@ -333,7 +365,7 @@ def maybe_custom_classes(classname, custom_classes):
         return custom_classes
 
 
-def unknown_class(classname, version=None):
+def unknown_class(classname: str, version: int | None = None) -> type[Model]:
     """
     Returns the placeholder class for a ``classname`` whose streamer could not
     be found, creating it (and adding it to ``uproot.unknown_classes``) if it's
@@ -345,9 +377,9 @@ def unknown_class(classname, version=None):
     # key on the encoded name, which carries the version and so keeps distinct
     # versions (and the versionless UnknownClass) apart
     encoded_classname = classname_encode(classname, version, unknown=True)
-    cls = uproot.unknown_classes.get(encoded_classname)
+    cls: type[Model] | None = uproot.unknown_classes.get(encoded_classname)
     if cls is None:
-        base = UnknownClass if version is None else UnknownClassVersion
+        base: type[Model] = UnknownClass if version is None else UnknownClassVersion
         cls = uproot._util.new_class(encoded_classname, (base,), {})
         uproot.unknown_classes[encoded_classname] = cls
     return cls
@@ -404,34 +436,48 @@ class Model:
     :ref:`uproot.model.Model.bases`.
     """
 
-    base_names_versions = []
-    member_names = []
-    class_flags = {}
-    class_code = None
-    class_streamer = None
-    class_rawstreamers = ()
-    writable = False
-    _deeply_writable = False
-    behaviors = ()
+    base_names_versions: list[tuple[str, int | str]] = []
+    member_names: list[str] = []
+    class_flags: dict[str, Any] = {}
+    class_streamer: uproot.streamers.Model_TStreamerInfo | None = None
+    class_rawstreamers: tuple[Any, ...] = ()
+    writable: bool = False
+    _deeply_writable: bool = False
+    behaviors: tuple[type[Any], ...] = ()
 
-    def __repr__(self):
+    _cursor: uproot.source.cursor.Cursor | None
+    _file: uproot.reading.CommonFileMethods | None
+    _parent: Any
+    _concrete: Model | None
+    _members: dict[str, Any]
+    _bases: list[Any]
+    _num_bytes: int | None
+    _instance_version: int | None
+    _is_memberwise: bool
+
+    def __repr__(self) -> str:
         if self.class_version is None:
             version = ""
         else:
             version = f" (version {self.class_version})"
         return f"<{self.classname}{version} at 0x{id(self):012x}>"
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         if isinstance(self._file, uproot.reading.ReadOnlyFile):
             self._file.source.__enter__()
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         if isinstance(self._file, uproot.reading.ReadOnlyFile):
             self._file.source.__exit__(exception_type, exception_value, traceback)
 
     @property
-    def classname(self):
+    def classname(self) -> str:
         """
         The C++ (decoded) classname of the modeled class.
 
@@ -442,7 +488,7 @@ class Model:
         return classname_decode(self.encoded_classname)[0]
 
     @property
-    def encoded_classname(self):
+    def encoded_classname(self) -> str:
         """
         The Python (encoded) classname of the modeled class. May or may not
         include version.
@@ -454,7 +500,7 @@ class Model:
         return type(self).__name__
 
     @property
-    def class_version(self):
+    def class_version(self) -> int | None:
         """
         The version number of the modeled class (int) if any; None otherwise.
 
@@ -465,7 +511,7 @@ class Model:
         return classname_decode(self.encoded_classname)[1]
 
     @property
-    def cursor(self):
+    def cursor(self) -> uproot.source.cursor.Cursor | None:
         """
         A cursor pointing to the start of this instance in the byte stream
         (before :ref:`uproot.model.Model.read_numbytes_version`).
@@ -473,7 +519,7 @@ class Model:
         return self._cursor
 
     @property
-    def file(self):
+    def file(self) -> uproot.reading.CommonFileMethods | None:
         """
         A :doc:`uproot.reading.ReadOnlyFile`, which may be open and readable,
         or a :doc:`uproot.reading.DetachedFile`, which only contains
@@ -481,7 +527,7 @@ class Model:
         """
         return self._file
 
-    def close(self):
+    def close(self) -> None:
         """
         Closes the file from which this object is derived, if such a file is
         still attached (i.e. not :doc:`uproot.reading.DetachedFile`).
@@ -490,7 +536,7 @@ class Model:
             self._file.close()
 
     @property
-    def closed(self):
+    def closed(self) -> bool | None:
         """
         True if the associated file is known to be closed; False if it is known
         to be open. If the associated file is detached
@@ -502,7 +548,7 @@ class Model:
             return None
 
     @property
-    def parent(self):
+    def parent(self) -> Any:
         """
         The object that was deserialized before this one in recursive descent,
         usually the containing object (or the container's container).
@@ -510,7 +556,7 @@ class Model:
         return self._parent
 
     @property
-    def concrete(self):
+    def concrete(self) -> Model:
         """
         The Python instance corresponding to the concrete (instantiated) class
         in C++, which is ``self`` if this is the concrete class or another
@@ -523,7 +569,7 @@ class Model:
         return self._concrete
 
     @property
-    def members(self):
+    def members(self) -> dict[str, Any]:
         """
         A dict of C++ member data directly associated with this class (i.e. not
         its superclasses). For all members, see
@@ -532,18 +578,18 @@ class Model:
         return self._members
 
     @property
-    def all_members(self):
+    def all_members(self) -> dict[str, Any]:
         """
         A dict of C++ member data for this class and its superclasses. For only
         direct members, see :ref:`uproot.model.Model.members`.
         """
-        out = {}
+        out: dict[str, Any] = {}
         for base in self._bases:
             out.update(base.all_members)
         out.update(self._members)
         return out
 
-    def has_member(self, name, all=True):
+    def has_member(self, name: str, all: bool = True) -> bool:
         """
         Returns True if calling :ref:`uproot.model.Model.member` with the same
         arguments would return a value; False if the member is missing.
@@ -556,7 +602,7 @@ class Model:
                     return True
         return False
 
-    def member(self, name, all=True, none_if_missing=False):
+    def member(self, name: str, all: bool = True, none_if_missing: bool = False) -> Any:
         """
         Args:
             name (str): The name of the member datum to retrieve.
@@ -595,7 +641,7 @@ class Model:
             )
 
     @property
-    def bases(self):
+    def bases(self) -> list[Any]:
         """
         List of :doc:`uproot.model.Model` objects representing superclass data
         for this object in the order given in C++ (opposite method resolution
@@ -614,7 +660,7 @@ class Model:
         """
         return self._bases
 
-    def base(self, *cls):
+    def base(self, *cls: type[Any] | str) -> list[Any]:
         """
         Extracts instances from :ref:`uproot.model.Model.bases` by Python class
         type.
@@ -624,7 +670,7 @@ class Model:
         cpp_names = [classname_regularize(x) for x in cls if isinstance(x, str)]
         py_types = tuple(x for x in cls if not isinstance(x, str))
 
-        out = []
+        out: list[Any] = []
         for x in getattr(self, "_bases", []):
             if isinstance(x, py_types) or any(
                 getattr(x, "classname", None) == n for n in cpp_names
@@ -634,7 +680,7 @@ class Model:
                 out.extend(x.base(*cls))
         return out
 
-    def is_instance(self, *cls):
+    def is_instance(self, *cls: type[Any] | str) -> bool:
         """
         Returns True if this object matches a given type in the C++ class hierarchy.
 
@@ -649,7 +695,7 @@ class Model:
             return len(self.base(*cls)) != 0
 
     @property
-    def num_bytes(self):
+    def num_bytes(self) -> int | None:
         """
         Number of bytes expected in the (uncompressed) serialization of this
         instance.
@@ -666,7 +712,7 @@ class Model:
         return self._num_bytes
 
     @property
-    def instance_version(self):
+    def instance_version(self) -> int | None:
         """
         Version of this instance as read from the byte stream.
 
@@ -680,7 +726,7 @@ class Model:
         return self._instance_version
 
     @property
-    def is_memberwise(self):
+    def is_memberwise(self) -> bool:
         """
         True if the object was serialized in ROOT's memberwise format; False
         otherwise.
@@ -688,7 +734,9 @@ class Model:
         return self._is_memberwise
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls, file: uproot.reading.ReadOnlyFile, context: Mapping[str, Any]
+    ) -> AwkwardForm:
         """
         Args:
             cls (subclass of :doc:`uproot.model.Model`): This class.
@@ -717,8 +765,13 @@ class Model:
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[Any, ...] = (),
+        original: Any = None,
+    ) -> Any:
         """
         Args:
             cls (subclass of :doc:`uproot.model.Model`): This class.
@@ -741,12 +794,12 @@ class Model:
             classname_decode(cls.__name__)[0]
         )
 
-    def tojson(self):
+    def tojson(self) -> dict[str, Any]:
         """
         Serializes this object in its ROOT JSON form (as Python lists and dicts,
         which can be passed to ``json.dump`` or ``json.dumps``).
         """
-        out = {}
+        out: dict[str, Any] = {}
         for base in self._bases:
             tmp = base.tojson()
             if isinstance(tmp, dict):
@@ -755,14 +808,20 @@ class Model:
             if isinstance(v, Model):
                 out[k] = v.tojson()
             elif isinstance(v, (numpy.number, numpy.ndarray)):
-                out[k] = v.tolist()
+                v_np: Any = v
+                out[k] = v_np.tolist()
             else:
                 out[k] = v
         out["_typename"] = self.classname
         return out
 
+    def _reset_read_headers(self) -> None:
+        self._num_bytes = None
+        self._instance_version = None
+        self._is_memberwise = False
+
     @classmethod
-    def empty(cls):
+    def empty(cls) -> Self:
         """
         Creates a model instance (of subclass ``cls``) with no data; all
         required attributes are None or empty.
@@ -774,13 +833,20 @@ class Model:
         self._concrete = None
         self._members = {}
         self._bases = []
-        self._num_bytes = None
-        self._instance_version = None
-        self._is_memberwise = False
+        self._reset_read_headers()
         return self
 
     @classmethod
-    def read(cls, chunk, cursor, context, file, selffile, parent, concrete=None):
+    def read(
+        cls,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+        selffile: uproot.reading.CommonFileMethods | None,
+        parent: Any,
+        concrete: Model | None = None,
+    ) -> Any:
         """
         Args:
             cls (subclass of :doc:`uproot.model.Model`): Class to instantiate.
@@ -804,20 +870,20 @@ class Model:
         Creates a model instance by reading data from a file.
         """
         self = cls.__new__(cls)
-        self._cursor = cursor.copy()
+        start_cursor = cursor.copy()
+        self._cursor = start_cursor
         self._file = selffile
         self._parent = parent
         self._concrete = concrete
         self._members = {}
         self._bases = []
-        self._num_bytes = None
-        self._instance_version = None
-        self._is_memberwise = False
+        self._reset_read_headers()
         old_breadcrumbs = context.get("breadcrumbs", ())
         context["breadcrumbs"] = (*old_breadcrumbs, self)
 
         self.hook_before_read(chunk=chunk, cursor=cursor, context=context, file=file)
         forth_obj = uproot._awkwardforth.get_forth_obj(context)
+        forth_stash: Any = None
         if forth_obj is not None:
             forth_stash = uproot._awkwardforth.Node(
                 name=f"wrong-instance-version {uproot._awkwardforth.get_first_key_number(context)}",
@@ -838,12 +904,12 @@ class Model:
                 if classname_version(correct_cls.__name__) != classname_version(
                     cls.__name__
                 ):
-                    cursor.move_to(self._cursor.index)
+                    cursor.move_to(start_cursor.index)
                     context["breadcrumbs"] = old_breadcrumbs
                     if forth_obj is not None:
                         forth_obj.add_node(forth_stash)
                         forth_obj.push_active_node(forth_stash)
-                    temp_var = correct_cls.read(
+                    temp_var: Any = correct_cls.read(
                         chunk,
                         cursor,
                         context,
@@ -861,7 +927,7 @@ class Model:
             # AwkwardForth testing A: test_0637's 01,02,05,08,09,11,12,13,15,16,29,35,38,39,44,45,46,47,49,50,52,56
             if self._num_bytes is None and self._instance_version != self.class_version:
                 self._instance_version = None
-                cursor = self._cursor
+                cursor = start_cursor
                 if forth_obj is not None:
                     forth_stash._pre_code.pop(-1)
 
@@ -899,7 +965,12 @@ class Model:
 
         return out
 
-    def read_numbytes_version(self, chunk, cursor, context):
+    def read_numbytes_version(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> None:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -923,7 +994,13 @@ class Model:
             self._is_memberwise,
         ) = uproot.deserialization.numbytes_version(chunk, cursor, context)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -940,7 +1017,12 @@ class Model:
         *must* be overridden by subclasses.
         """
 
-    def check_numbytes(self, chunk, cursor, context):
+    def check_numbytes(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> None:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -961,6 +1043,7 @@ class Model:
         """
         import uproot.deserialization
 
+        assert self._cursor is not None
         uproot.deserialization.numbytes_check(
             chunk,
             self._cursor,
@@ -971,7 +1054,13 @@ class Model:
             getattr(self._file, "file_path", None),
         )
 
-    def postprocess(self, chunk, cursor, context, file):
+    def postprocess(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> Any:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -999,42 +1088,42 @@ class Model:
         """
         return self
 
-    def hook_before_read(self, **kwargs):
+    def hook_before_read(self, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.model.Model.read`, before any data have been
         read.
         """
 
-    def hook_before_read_members(self, **kwargs):
+    def hook_before_read_members(self, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.model.Model.read`, after
         :ref:`uproot.model.Model.read_numbytes_version` and before
         :ref:`uproot.model.Model.read_members`.
         """
 
-    def hook_after_read_members(self, **kwargs):
+    def hook_after_read_members(self, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.model.Model.read`, after
         :ref:`uproot.model.Model.read_members` and before
         :ref:`uproot.model.Model.check_numbytes`.
         """
 
-    def hook_before_postprocess(self, **kwargs):
+    def hook_before_postprocess(self, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.model.Model.read`, after
         :ref:`uproot.model.Model.check_numbytes` and before
         :ref:`uproot.model.Model.postprocess`.
         """
 
-    def _to_writable_postprocess(self, original):
+    def _to_writable_postprocess(self, original: Any) -> None:
         pass
 
-    def _to_writable(self, concrete):
-        cls = None
+    def _to_writable(self, concrete: Model | None) -> Model:
+        cls: type[Model] | None = None
         if self.writable:
             cls = type(self)
         else:
-            unversioned = uproot.classes.get(self.classname)
+            unversioned: Any = uproot.classes.get(self.classname)
             if unversioned is not None and issubclass(unversioned, DispatchByVersion):
                 for versioned_cls in unversioned.known_versions.values():
                     if versioned_cls.writable:
@@ -1042,14 +1131,16 @@ class Model:
                         break
 
             elif unversioned is not None and unversioned.writable:
-                cls = unversioned
+                unversioned_model: type[Model] = unversioned
+                cls = unversioned_model
 
         if cls is None:
             raise NotImplementedError(
                 f"this ROOT type is not writable: {self.classname}"
             )
         else:
-            out = cls.__new__(cls)
+            cls_any: Any = cls
+            out: Model = object.__new__(cls_any)
             out._cursor = self._cursor
             out._file = self._file
             out._parent = self._parent
@@ -1075,7 +1166,7 @@ class Model:
             out._to_writable_postprocess(self)
             return out
 
-    def to_writable(self):
+    def to_writable(self) -> Model:
         """
         Args:
             obj (:doc:`uproot.model.Model` instance of the same C++ class): The
@@ -1089,12 +1180,18 @@ class Model:
         else:
             return self._to_writable(None)
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: Any,
+    ) -> None:
         raise NotImplementedError(
             f"can't write {type(self).__name__} instances yet ('serialize' method not implemented)"
         )
 
-    def serialize(self, name=None):
+    def serialize(self, name: str | None = None) -> bytes:
         """
         Serialize a object (from num_bytes and version onward) for writing into
         an output ROOT file.
@@ -1104,11 +1201,11 @@ class Model:
         This method has not been implemented on all classes (raises
         NotImplementedError).
         """
-        out = []
+        out: list[bytes] = []
         self._serialize(out, True, name, numpy.uint32(0x00000000))
         return b"".join(out)
 
-    def to_pyroot(self, name=None):
+    def to_pyroot(self, name: str | None = None) -> Any:
         """
         Args:
             name (str or None): A name for the new PyROOT object.
@@ -1138,7 +1235,9 @@ class VersionedModel(Model):
     before 3.7.
     """
 
-    def __getstate__(self):
+    class_code: str | None = None
+
+    def __getstate__(self) -> tuple[dict[str, Any], dict[str, Any]]:
         return (
             {
                 "base_names_versions": self.base_names_versions,
@@ -1160,7 +1259,7 @@ class VersionedModel(Model):
             },
         )
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: tuple[dict[str, Any], dict[str, Any]]) -> None:
         _class_data, instance_data = state
         instance_data = {
             k: threading.Lock() if isinstance(v, _LockPlaceholder) else v
@@ -1193,8 +1292,13 @@ class DispatchByVersion:
     stand-ins for ROOT data.
     """
 
+    if TYPE_CHECKING:
+        known_versions: dict[int, type[Any]]
+
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls, file: uproot.reading.ReadOnlyFile, context: Mapping[str, Any]
+    ) -> AwkwardForm:
         """
         Args:
             cls (subclass of :doc:`uproot.model.DispatchByVersion`): This class.
@@ -1224,8 +1328,13 @@ class DispatchByVersion:
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[Any, ...] = (),
+        original: Any = None,
+    ) -> Any:
         """
         Args:
             cls (subclass of :doc:`uproot.model.DispatchByVersion`): This class.
@@ -1250,7 +1359,7 @@ class DispatchByVersion:
         )
 
     @classmethod
-    def class_of_version(cls, version):
+    def class_of_version(cls, version: int) -> type[Any] | None:
         """
         Returns the class corresponding to a specified ``version`` if it exists.
 
@@ -1263,7 +1372,7 @@ class DispatchByVersion:
         return out
 
     @classmethod
-    def has_version(cls, version):
+    def has_version(cls, version: int) -> bool:
         """
         Returns True if a class corresponding to a specified ``version``
         currently exists; False otherwise.
@@ -1271,7 +1380,7 @@ class DispatchByVersion:
         return version in cls.known_versions
 
     @classmethod
-    def new_class(cls, file, version):
+    def new_class(cls, file: uproot.reading.ReadOnlyFile, version: int) -> type[Any]:
         """
         Uses ``file`` to create a new class for a specified ``version``.
 
@@ -1291,13 +1400,13 @@ class DispatchByVersion:
             streamer = file.streamer_named(classname, "max")
 
         if streamer is None and file.custom_classes is not None:
-            cls2 = uproot.classes.get(classname)
-            versioned_cls2 = cls2.class_of_version(version)
+            cls2: Any = uproot.classes.get(classname)
+            versioned_cls2: type[Any] | None = cls2.class_of_version(version)
             if versioned_cls2 is not None:
                 return versioned_cls2
 
         if streamer is not None:
-            versioned_cls = streamer.new_class(file)
+            versioned_cls: type[Any] = streamer.new_class(file)
             versioned_cls.class_streamer = streamer
             cls.known_versions[streamer.class_version] = versioned_cls
             return versioned_cls
@@ -1306,7 +1415,16 @@ class DispatchByVersion:
             return unknown_class(classname, version)
 
     @classmethod
-    def read(cls, chunk, cursor, context, file, selffile, parent, concrete=None):
+    def read(
+        cls,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+        selffile: uproot.reading.CommonFileMethods | None,
+        parent: Any,
+        concrete: Model | None = None,
+    ) -> Any:
         """
         Args:
             cls (subclass of :doc:`uproot.model.DispatchByVersion`): This class.
@@ -1350,6 +1468,7 @@ class DispatchByVersion:
         versioned_cls = cls.class_of_version(version)
 
         forth_obj = uproot._awkwardforth.get_forth_obj(context)
+        forth_stash: Any = None
         if forth_obj is not None:
             forth_stash = uproot._awkwardforth.Node(
                 f"dispatch-by-version {uproot._awkwardforth.get_first_key_number(context)}",
@@ -1383,7 +1502,14 @@ class DispatchByVersion:
         return temp_var
 
     @classmethod
-    def postprocess(cls, self, chunk, cursor, context, file):
+    def postprocess(
+        cls,
+        self: Any,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> Any:
         """
         Args:
             cls (subclass of :doc:`uproot.model.DispatchByVersion`): This class.
@@ -1420,8 +1546,11 @@ class UnknownClass(Model):
     current :doc:`uproot.reading.ReadOnlyFile` to produce one.
     """
 
+    _chunk: weakref.ref[uproot.source.chunk.Chunk]
+    _context: MutableMapping[str, Any]
+
     @property
-    def chunk(self):
+    def chunk(self) -> uproot.source.chunk.Chunk:
         """
         The ``chunk`` of data associated with the unknown class, referred to by
         a weak reference (to avoid memory leaks in
@@ -1439,7 +1568,7 @@ class UnknownClass(Model):
             return chunk
 
     @property
-    def context(self):
+    def context(self) -> MutableMapping[str, Any]:
         """
         The auxiliary data used in deserialization.
 
@@ -1447,12 +1576,17 @@ class UnknownClass(Model):
         """
         return self._context
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<Unknown {self.classname} at 0x{id(self):012x}>"
 
     def debug(
-        self, skip_bytes=0, limit_bytes=None, dtype=None, offset=0, stream=sys.stdout
-    ):
+        self,
+        skip_bytes: int = 0,
+        limit_bytes: int | None = None,
+        dtype: npt.DTypeLike | None = None,
+        offset: int = 0,
+        stream: SupportsWrite = sys.stdout,
+    ) -> None:
         """
         Args:
             skip_bytes (int): Number of bytes to skip before presenting the
@@ -1498,6 +1632,7 @@ class UnknownClass(Model):
                 --- --- ---   C   J --- ---   C --- --- ---   {   {
                       101.0           202.0           303.0
         """
+        assert self._cursor is not None
         cursor = self._cursor.copy()
         cursor.skip(skip_bytes)
         cursor.debug(
@@ -1509,7 +1644,9 @@ class UnknownClass(Model):
             stream=stream,
         )
 
-    def debug_array(self, skip_bytes=0, dtype=np_uint8):
+    def debug_array(
+        self, skip_bytes: int = 0, dtype: npt.DTypeLike = np_uint8
+    ) -> npt.NDArray[Any]:
         """
         Args:
             skip_bytes (int): Number of bytes to skip before presenting the
@@ -1525,17 +1662,25 @@ class UnknownClass(Model):
         Like :ref:`uproot.model.UnknownClass.debug`, but returns a NumPy array
         for further inspection.
         """
-        dtype = numpy.dtype(dtype)
+        assert self._cursor is not None
+        dt = numpy.dtype(dtype)
         cursor = self._cursor.copy()
         cursor.skip(skip_bytes)
         out = self.chunk.remainder(cursor.index, cursor, self._context)
-        return out[: (len(out) // dtype.itemsize) * dtype.itemsize].view(dtype)
+        return out[: (len(out) // dt.itemsize) * dt.itemsize].view(dt)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         self._chunk = weakref.ref(chunk)
         self._context = context
 
         if self._num_bytes is not None:
+            assert self._cursor is not None
             cursor.skip(self._num_bytes - cursor.displacement(self._cursor))
 
         else:
@@ -1552,8 +1697,11 @@ class UnknownClassVersion(VersionedModel):
     current :doc:`uproot.reading.ReadOnlyFile` to produce one.
     """
 
+    _chunk: weakref.ref[uproot.source.chunk.Chunk]
+    _context: MutableMapping[str, Any]
+
     @property
-    def chunk(self):
+    def chunk(self) -> uproot.source.chunk.Chunk:
         """
         The ``chunk`` of data associated with the class of unknown version,
         referred to by a weak reference (to avoid memory leaks in
@@ -1573,7 +1721,7 @@ class UnknownClassVersion(VersionedModel):
             return chunk
 
     @property
-    def context(self):
+    def context(self) -> MutableMapping[str, Any]:
         """
         The auxiliary data used in deserialization.
 
@@ -1582,8 +1730,13 @@ class UnknownClassVersion(VersionedModel):
         return self._context
 
     def debug(
-        self, skip_bytes=0, limit_bytes=None, dtype=None, offset=0, stream=sys.stdout
-    ):
+        self,
+        skip_bytes: int = 0,
+        limit_bytes: int | None = None,
+        dtype: npt.DTypeLike | None = None,
+        offset: int = 0,
+        stream: SupportsWrite = sys.stdout,
+    ) -> None:
         """
         Args:
             skip_bytes (int): Number of bytes to skip before presenting the
@@ -1629,6 +1782,7 @@ class UnknownClassVersion(VersionedModel):
                 --- --- ---   C   J --- ---   C --- --- ---   {   {
                       101.0           202.0           303.0
         """
+        assert self._cursor is not None
         cursor = self._cursor.copy()
         cursor.skip(skip_bytes)
         cursor.debug(
@@ -1640,7 +1794,9 @@ class UnknownClassVersion(VersionedModel):
             stream=stream,
         )
 
-    def debug_array(self, skip_bytes=0, dtype=np_uint8):
+    def debug_array(
+        self, skip_bytes: int = 0, dtype: npt.DTypeLike = np_uint8
+    ) -> npt.NDArray[Any]:
         """
         Args:
             skip_bytes (int): Number of bytes to skip before presenting the
@@ -1656,17 +1812,25 @@ class UnknownClassVersion(VersionedModel):
         Like :ref:`uproot.model.UnknownClassVersion.debug`, but returns a
         NumPy array for further inspection.
         """
-        dtype = numpy.dtype(dtype)
+        assert self._cursor is not None
+        dt = numpy.dtype(dtype)
         cursor = self._cursor.copy()
         cursor.skip(skip_bytes)
         out = self.chunk.remainder(cursor.index, cursor, self._context)
-        return out[: (len(out) // dtype.itemsize) * dtype.itemsize].view(dtype)
+        return out[: (len(out) // dt.itemsize) * dt.itemsize].view(dt)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         self._chunk = weakref.ref(chunk)
         self._context = context
 
         if self._num_bytes is not None:
+            assert self._cursor is not None
             cursor.skip(self._num_bytes - cursor.displacement(self._cursor))
 
         else:
@@ -1676,7 +1840,7 @@ class UnknownClassVersion(VersionedModel):
 in file {file.file_path}"""
             )
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<{self.classname} with unknown version {self._instance_version} at 0x{id(self):012x}>"
 
 
@@ -1689,7 +1853,7 @@ class DynamicModel(VersionedModel):
     :doc:`uproot.model.Model` classes to be pickled in Python 3.7 and later.
     """
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: tuple[dict[str, Any], dict[str, Any]]) -> None:
         cls = type(self)
         class_data, instance_data = state
         for k, v in class_data.items():

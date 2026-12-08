@@ -12,14 +12,18 @@ from __future__ import annotations
 __lazy_modules__ = {"numpy", "uproot.const", "uproot.deserialization"}
 
 import struct
+from typing import TYPE_CHECKING
 
 import numpy
 
 import uproot.const
 import uproot.deserialization
 
+if TYPE_CHECKING:
+    import uproot.model
 
-def string(data):
+
+def string(data: str) -> bytes:
     """
     Converts a Python string into bytes, ready to be written to a file.
 
@@ -30,7 +34,7 @@ def string(data):
     return bytestring(data.encode(errors="surrogateescape"))
 
 
-def bytestring(data):
+def bytestring(data: bytes) -> bytes:
     """
     Converts Python bytes into a length-prefixed bytestring, ready to be written to a file.
 
@@ -45,7 +49,7 @@ def bytestring(data):
         return struct.pack(f">BI{length}s", 255, length, data)
 
 
-def numbytes_version(num_bytes, version):
+def numbytes_version(num_bytes: int, version: int) -> bytes:
     """
     Args:
         num_bytes (int): The first value to include in the header.
@@ -67,7 +71,9 @@ def numbytes_version(num_bytes, version):
 _serialize_object_any_format1 = struct.Struct(">II")
 
 
-def _serialize_object_any(out, model, name):
+def _serialize_object_any(
+    out: list[bytes], model: uproot.model.Model | None, name: str | None
+) -> None:
     if model is None:
         out.append(b"\x00\x00\x00\x00")
 
@@ -83,7 +89,9 @@ def _serialize_object_any(out, model, name):
         out.insert(where, _serialize_object_any_format1.pack(bcnt, tag) + classname)
 
 
-def serialize_object_any(model, name=None):
+def serialize_object_any(
+    model: uproot.model.Model | None, name: str | None = None
+) -> bytes:
     """
     Args:
         model (:doc:`uproot.model.Model`): Object to serialize.
@@ -91,6 +99,6 @@ def serialize_object_any(model, name=None):
 
     Serializes the object in a form that could be read by :doc:`uproot.deserialization.read_object_any`.
     """
-    out = []
+    out: list[bytes] = []
     _serialize_object_any(out, model, name)
     return b"".join(out)

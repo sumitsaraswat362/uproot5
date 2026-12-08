@@ -10,18 +10,25 @@ error messages containing instructions on how to install the library.
 
 from __future__ import annotations
 
-__lazy_modules__ = {"atexit", "importlib.metadata", "packaging.version", "uproot._util"}
+__lazy_modules__ = {
+    "atexit",
+    "importlib.metadata",
+    "packaging.version",
+    "typing",
+    "uproot._util",
+}
 
 import atexit
 import importlib.metadata
 import os
+from typing import Any
 
 import packaging.version
 
 from uproot._util import parse_version
 
 
-def pandas():
+def pandas() -> Any:
     """
     Imports and returns ``pandas``.
     """
@@ -39,7 +46,7 @@ or
         return pandas
 
 
-def XRootD_client():
+def XRootD_client() -> Any:
     """
     Imports and returns ``XRootD.client`` (after setting the
     ```XRD_RUNFORKHANDLER`` environment variable to ``"1"``, to allow
@@ -64,7 +71,7 @@ def XRootD_client():
         # This is registered after calling "import XRootD.client" so it is ran
         # before XRootD.client.finalize.finalize()
         @atexit.register
-        def cleanup_open_files():
+        def cleanup_open_files() -> None:
             """Clean up any open xrootd file objects at exit
 
             Required to avoid deadlocks from XRootD, for details see:
@@ -85,7 +92,7 @@ def XRootD_client():
     return XRootD.client
 
 
-def older_xrootd(min_version):
+def older_xrootd(min_version: str) -> bool:
     """
     Check if the installed XRootD bindings are newer than a given version
     without importing. Defaults to False if XRootD is not installed. Unrecognized
@@ -103,7 +110,7 @@ def older_xrootd(min_version):
             return False
 
 
-def xrootd_version():
+def xrootd_version() -> str | None:
     """
     Gets the XRootD version if installed, otherwise returns None.
     """
@@ -117,7 +124,7 @@ def xrootd_version():
             return None
 
 
-def isal():
+def isal() -> Any:
     """
     Import and return ``isal``.
     """
@@ -135,7 +142,7 @@ or
         return isal
 
 
-def deflate():
+def deflate() -> Any:
     """
     Import and return ``deflate``.
     """
@@ -153,7 +160,7 @@ or
         return deflate
 
 
-def boost_histogram():
+def boost_histogram() -> Any:
     """
     Imports and returns ``boost-histogram``.
     """
@@ -171,7 +178,7 @@ or
         return boost_histogram
 
 
-def scipy():
+def scipy() -> Any:
     """
     Imports and returns ``scipy``.
     """
@@ -191,7 +198,7 @@ or
         return scipy
 
 
-def hist():
+def hist() -> Any:
     """
     Imports and returns ``hist``.
     """
@@ -205,7 +212,7 @@ def hist():
         return hist
 
 
-def dask():
+def dask() -> Any:
     """
     Imports and returns ``dask``.
     """
@@ -223,7 +230,7 @@ or
         return dask
 
 
-def dask_array():
+def dask_array() -> Any:
     """
     Imports and returns ``dask.array``.
     """
@@ -240,7 +247,7 @@ or
         return da
 
 
-def dask_awkward():
+def dask_awkward() -> Any:
     """
     Imports and returns ``dask_awkward``.
     """
@@ -253,18 +260,20 @@ def dask_awkward():
 or
     conda install -c conda-forge dask dask-awkward"""
         ) from err
-    if parse_version(dask_awkward.__version__) >= parse_version("2023.10.0"):
+    dak_mod: Any = dask_awkward
+    dask_ak_version: str = dak_mod.__version__
+    if parse_version(dask_ak_version) >= parse_version("2023.10.0"):
         return dask_awkward
     else:
         raise ModuleNotFoundError(
-            f"Uproot 5.1+ can only be used with dask-awkward 2023.10.0 or newer; you have dask-awkward {dask_awkward.__version__}"
+            f"Uproot 5.1+ can only be used with dask-awkward 2023.10.0 or newer; you have dask-awkward {dask_ak_version}"
         )
 
 
 _GRAPHED_MIN = "0.0.5"
 
 
-def graphed(minimum=_GRAPHED_MIN, caller="uproot.graphed"):
+def graphed(minimum: str = _GRAPHED_MIN, caller: str = "uproot.graphed") -> Any:
     """
     Imports and returns ``graphed`` (with the submodules Uproot uses), at least version ``minimum``,
     which ``caller`` needs.
@@ -291,7 +300,7 @@ def graphed(minimum=_GRAPHED_MIN, caller="uproot.graphed"):
     return graphed
 
 
-def graphed_executors():
+def graphed_executors() -> Any:
     """
     Imports and returns ``graphed_executors`` (with the submodules Uproot uses).
     """
@@ -307,7 +316,7 @@ def graphed_executors():
         return graphed_executors
 
 
-def awkward_pandas():
+def awkward_pandas() -> Any:
     """
     Imports and returns ``awkward_pandas``.
     """
@@ -327,7 +336,7 @@ Uproot 5.8 will not need awkward-pandas: these columns will be PyArrow-backed
         return awkward_pandas
 
 
-def cupy():
+def cupy() -> Any:
     """
     Imports and returns ``cupy``.
     """
@@ -343,7 +352,7 @@ where X is the cuda major version on user's system (11 and 12 currently supporte
         return cupy
 
 
-def kvikio():
+def kvikio() -> Any:
     """
     Imports and returns ``kvikio``.
     """
@@ -359,7 +368,7 @@ where X is the cuda major version on user's system (12 currently supported, 13 i
         return kvikio
 
 
-def nvcomp():
+def nvcomp() -> Any:
     """
     Imports and returns ``kvikio.nvcomp_codec`` which is not exposed by ``kvikio`` alone.
     """

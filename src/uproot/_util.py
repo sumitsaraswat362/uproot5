@@ -11,13 +11,12 @@ __lazy_modules__ = {
     "awkward",
     "collections.abc",
     "datetime",
+    "fnmatch",
     "fsspec",
     "glob",
     "itertools",
     "numbers",
     "packaging.version",
-    "pathlib",
-    "typing",
     "uproot.source.chunk",
     "uproot.source.fsspec",
     "uproot.source.object",
@@ -26,6 +25,7 @@ __lazy_modules__ = {
 }
 
 import datetime
+import fnmatch
 import glob
 import itertools
 import numbers
@@ -34,12 +34,18 @@ import re
 import sys
 import urllib.parse
 import warnings
-from collections.abc import Iterable
-from pathlib import Path
-from typing import IO
+from collections.abc import (
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    MutableMapping,
+    Sequence,
+)
+from typing import IO, TYPE_CHECKING, Any, TypeVar, cast, overload
 
-import awkward
-import fsspec
+import awkward  # type: ignore[import-untyped]
+import fsspec  # type: ignore[import-untyped]
 import numpy
 import packaging.version
 
@@ -47,10 +53,23 @@ import uproot.source.chunk
 import uproot.source.fsspec
 import uproot.source.object
 
+if TYPE_CHECKING:
+    import numpy.typing as npt
+
+    import uproot.interpretation
+    import uproot.interpretation.grouped
+    import uproot.interpretation.library
+    import uproot.interpretation.objects
+    import uproot.model
+    import uproot.reading
+    from uproot._typing import AwkwardForm, FilterLike, PathLike, RenameLike
+
+_T = TypeVar("_T")
+
 wasm = sys.platform in ("emscripten", "wasi")
 
 
-def isint(x) -> bool:
+def isint(x: Any) -> bool:
     """
     Returns True if and only if ``x`` is an integer (including NumPy, not
     including bool).
@@ -60,7 +79,7 @@ def isint(x) -> bool:
     )
 
 
-def isnum(x) -> bool:
+def isnum(x: Any) -> bool:
     """
     Returns True if and only if ``x`` is a number (including NumPy, not
     including bool).
@@ -70,7 +89,7 @@ def isnum(x) -> bool:
     )
 
 
-def ensure_str(x) -> str:
+def ensure_str(x: str | bytes) -> str:
     """
     Ensures that ``x`` is a string (decoding with 'surrogateescape' if necessary).
     """
@@ -82,14 +101,17 @@ def ensure_str(x) -> str:
         raise TypeError(f"expected a string, not {type(x)}")
 
 
-def ensure_numpy(array, types=(numpy.bool_, numpy.integer, numpy.floating)):
+def ensure_numpy(
+    array: Any,
+    types: tuple[type[Any], ...] = (numpy.bool_, numpy.integer, numpy.floating),
+) -> npt.NDArray[Any]:
     """
     Returns an ``np.ndarray`` if ``array`` can be converted to an array of the
     desired type and raises TypeError if it cannot.
     """
 
     if isinstance(array, awkward.contents.Content):
-        out = awkward.to_numpy(array)
+        out: npt.NDArray[Any] = awkward.to_numpy(array)
     else:
         try:
             out = numpy.asarray(array)
@@ -101,20 +123,20 @@ def ensure_numpy(array, types=(numpy.bool_, numpy.integer, numpy.floating)):
 
 
 def is_file_like(
-    obj, readable: bool = False, writable: bool = False, seekable: bool = False
+    obj: Any, readable: bool = False, writable: bool = False, seekable: bool = False
 ) -> bool:
     return (
         all(
             callable(getattr(obj, attr, None))
             for attr in ("read", "write", "seek", "tell", "flush")
         )
-        and (not readable or not hasattr(obj, "readable") or obj.readable())
-        and (not writable or not hasattr(obj, "writable") or obj.writable())
-        and (not seekable or not hasattr(obj, "seekable") or obj.seekable())
+        and (not readable or not hasattr(obj, "readable") or bool(obj.readable()))
+        and (not writable or not hasattr(obj, "writable") or bool(obj.writable()))
+        and (not seekable or not hasattr(obj, "seekable") or bool(obj.seekable()))
     )
 
 
-def parse_version(version: str):
+def parse_version(version: str) -> packaging.version.Version:
     """
     Converts a semver string into a Version object that can be compared with
     ``<``, ``>=``, etc.
@@ -125,7 +147,7 @@ def parse_version(version: str):
     return packaging.version.parse(version)
 
 
-def from_module(obj, module_name: str) -> bool:
+def from_module(obj: Any, module_name: str) -> bool:
     """
     Returns True if ``obj`` is an instance of a class from a module
     given by name.
@@ -146,7 +168,7 @@ def from_module(obj, module_name: str) -> bool:
     return False
 
 
-def _regularize_filter_regex_flags(flags):
+def _regularize_filter_regex_flags(flags: str) -> int:
     flagsbyte = 0
     for flag in flags:
         if flag == "i":
@@ -164,7 +186,7 @@ def _regularize_filter_regex_flags(flags):
     return flagsbyte
 
 
-def no_filter(x) -> bool:
+def no_filter(x: Any) -> bool:
     """
     A filter that accepts anything (always returns True).
     """
@@ -174,36 +196,39 @@ def no_filter(x) -> bool:
 _regularize_filter_regex = re.compile("^/(.*)/([iLmsux]*)$")
 
 
-def regularize_filter(filter):
+def regularize_filter(filter: FilterLike) -> Callable[[str], bool]:
     """
     Convert None, str, iterable of str, wildcards, and regular expressions into
     the standard form for a filter: a callable returning True or False.
     """
-    if filter is None:
+    raw_filter: Any = filter
+    if raw_filter is None:
         return no_filter
-    elif callable(filter):
-        return filter
-    elif isinstance(filter, str):
-        m = _regularize_filter_regex.match(filter)
+    elif callable(raw_filter):
+        filter_cb: Callable[[str], bool] = raw_filter
+        return filter_cb
+    elif isinstance(raw_filter, str):
+        m = _regularize_filter_regex.match(raw_filter)
         if m is not None:
             regex, flags = m.groups()
             matcher = re.compile(regex, _regularize_filter_regex_flags(flags))
             return lambda x: matcher.match(x) is not None
-        elif "*" in filter or "?" in filter or "[" in filter:
-            return lambda x: glob.fnmatch.fnmatchcase(x, filter)
+        elif "*" in raw_filter or "?" in raw_filter or "[" in raw_filter:
+            return lambda x: fnmatch.fnmatchcase(x, raw_filter)
         else:
-            return lambda x: x == filter
-    elif isinstance(filter, Iterable) and not isinstance(filter, bytes):
-        filters = [regularize_filter(f) for f in filter]
+            return lambda x: x == raw_filter
+    elif isinstance(raw_filter, Iterable) and not isinstance(raw_filter, bytes):
+        filter_iter: Iterable[Any] = raw_filter
+        filters = [regularize_filter(f) for f in filter_iter]
         return lambda x: any(f(x) for f in filters)
     else:
         raise TypeError(
             "filter must be None, callable, a regex string between slashes, or a "
-            f"glob pattern, not {filter!r}"
+            f"glob pattern, not {raw_filter!r}"
         )
 
 
-def no_rename(x):
+def no_rename(x: str) -> str:
     """
     A renaming function that keeps all names the same (identity function).
     """
@@ -213,19 +238,21 @@ def no_rename(x):
 _regularize_filter_regex_rename = re.compile("^s?/(.*)/(.*)/([iLmsux]*)$")
 
 
-def regularize_rename(rename):
+def regularize_rename(rename: RenameLike) -> Callable[[str], str]:
     """
     Convert None, dict, and regular expression mappings into the standard form
     for renaming: a callable that maps strings to strings.
     """
-    if rename is None:
+    raw_rename: Any = rename
+    if raw_rename is None:
         return no_rename
 
-    elif callable(rename):
-        return rename
+    elif callable(raw_rename):
+        rename_cb: Callable[[str], str] = raw_rename
+        return rename_cb
 
-    elif isinstance(rename, str):
-        m = _regularize_filter_regex_rename.match(rename)
+    elif isinstance(raw_rename, str):
+        m = _regularize_filter_regex_rename.match(raw_rename)
         if m is not None:
             regex, trans, flags = m.groups()
             matcher = re.compile(regex, _regularize_filter_regex_flags(flags))
@@ -233,12 +260,13 @@ def regularize_rename(rename):
         else:
             raise TypeError("rename regular expressions must be in '/from/to/' form")
 
-    elif isinstance(rename, dict):
-        return lambda x: rename.get(x, x)
+    elif isinstance(raw_rename, dict):
+        return lambda x: raw_rename.get(x, x)
 
-    elif isinstance(rename, Iterable) and not isinstance(rename, bytes):
-        rules = []
-        for x in rename:
+    elif isinstance(raw_rename, Iterable) and not isinstance(raw_rename, bytes):
+        rename_iter: Iterable[Any] = raw_rename
+        rules: list[tuple[re.Pattern[str], str]] = []
+        for x in rename_iter:
             if isinstance(x, str):
                 m = _regularize_filter_regex_rename.match(x)
                 if m is not None:
@@ -257,7 +285,7 @@ def regularize_rename(rename):
                 break
         else:
 
-            def applyrules(x):
+            def applyrules(x: str) -> str:
                 for matcher, trans in rules:
                     if matcher.search(x) is not None:
                         return matcher.sub(trans, x)
@@ -268,7 +296,7 @@ def regularize_rename(rename):
 
     raise TypeError(
         "rename must be None, callable, a '/from/to/' regex, an iterable of "
-        f"regex rules, or a dict, not {rename!r}"
+        f"regex rules, or a dict, not {raw_rename!r}"
     )
 
 
@@ -280,12 +308,23 @@ _memory_size_regex = re.compile(
 )
 
 
-def regularize_path(path):
+@overload
+def regularize_path(path: os.PathLike[str]) -> str: ...
+@overload
+def regularize_path(path: str) -> str: ...
+@overload
+def regularize_path(path: IO[Any]) -> IO[Any]: ...
+@overload
+def regularize_path(path: str | os.PathLike[str] | IO[Any]) -> str | IO[Any]: ...
+@overload
+def regularize_path(path: _T) -> _T: ...
+def regularize_path(path: Any) -> Any:
     """
     Converts pathlib Paths and other os.PathLike objects into plain string paths.
     """
     if isinstance(path, os.PathLike):
-        path = _fix_url_path.sub(r"\1/\3", os.fspath(path))
+        path_like: os.PathLike[str] = path
+        return _fix_url_path.sub(r"\1/\3", os.fspath(path_like))
 
     return path
 
@@ -319,13 +358,17 @@ def _normalize_remote_url(file_path: str) -> str:
     # fsspec's own normal form keeps each protocol's semantics: object stores and HTTP servers
     # can hold different objects at "a//b" and "a/b", so no POSIX normalization on top of it
     try:
+        fs: Any
+        path: Any
         fs, path = fsspec.core.url_to_fs(file_path)
-        return fs.unstrip_protocol(path)
+        return str(fs.unstrip_protocol(path))
     except Exception:
         return file_path
 
 
-def canonical_path(file_path, seen_inodes=None):
+def canonical_path(
+    file_path: Any, seen_inodes: dict[tuple[int, int], str] | None = None
+) -> Any:
     """
     Returns a canonical identity key for a file path or URL for deduplication; it is a key, not
     a path to open. Local paths and file:// URLs are normalized via ``os.path.realpath``; remote
@@ -337,14 +380,18 @@ def canonical_path(file_path, seen_inodes=None):
         return file_path
 
     if isinstance(file_path, os.PathLike):
-        file_path = os.fspath(file_path)
-    if isinstance(file_path, bytes):
-        file_path = os.fsdecode(file_path)
+        file_path_str: str | bytes = os.fspath(file_path)
+    else:
+        file_path_str = file_path
+    if isinstance(file_path_str, bytes):
+        path_str = os.fsdecode(file_path_str)
+    else:
+        path_str = file_path_str
 
-    if is_remote_url(file_path):
-        return _normalize_remote_url(file_path)
+    if is_remote_url(path_str):
+        return _normalize_remote_url(path_str)
 
-    parsed = urllib.parse.urlsplit(file_path)
+    parsed = urllib.parse.urlsplit(path_str)
     if parsed.scheme in ("file", "local"):
         if parsed.netloc and parsed.netloc != "localhost":
             if (
@@ -354,15 +401,15 @@ def canonical_path(file_path, seen_inodes=None):
             ):
                 from urllib.request import url2pathname
 
-                file_path = url2pathname(parsed.netloc + parsed.path)
+                path_str = url2pathname(parsed.netloc + parsed.path)
             else:
-                return file_path  # another host's file: its path semantics are not ours
+                return path_str  # another host's file: its path semantics are not ours
         else:
             from urllib.request import url2pathname
 
-            file_path = url2pathname(parsed.path)
+            path_str = url2pathname(parsed.path)
 
-    expanded = os.path.expanduser(file_path)
+    expanded = os.path.expanduser(path_str)
     resolved = os.path.realpath(expanded)
 
     if seen_inodes is not None:
@@ -378,7 +425,7 @@ def canonical_path(file_path, seen_inodes=None):
     return resolved
 
 
-def canonical_object_path(object_path):
+def canonical_object_path(object_path: str | None) -> str:
     """
     Returns a canonical identity key for an object path inside a ROOT file for deduplication; it
     is a key, not a path to read. Leading and trailing slashes and the ``;cycle`` suffix are
@@ -401,7 +448,7 @@ def file_object_path_split(urlpath: str) -> tuple[str, str | None]:
         Example: ``("https://localhost:8888/file.root", "tree")``
     """
 
-    urlpath: str = regularize_path(urlpath).strip()
+    urlpath = regularize_path(urlpath).strip()
     obj = None
 
     separator = "::"
@@ -417,7 +464,7 @@ def file_object_path_split(urlpath: str) -> tuple[str, str | None]:
     return urlpath, obj
 
 
-def fsspec_storage_options(options: dict) -> dict:
+def fsspec_storage_options(options: Mapping[str, Any]) -> dict[str, Any]:
     """
     Returns the subset of uproot ``options`` that should be forwarded to fsspec:
     everything that is not an uproot option, plus ``timeout`` if it is not None.
@@ -450,14 +497,14 @@ def _edit_distance(a: str, b: str) -> int:
     return rows[len(a)][len(b)]
 
 
-def warn_outside_uproot(message, category=UserWarning):
+def warn_outside_uproot(message: str, category: type[Warning] = UserWarning) -> None:
     """
     Like ``warnings.warn``, but attributes the warning to the first caller
     outside of Uproot, wherever in Uproot it's called from.
     """
     # not abspath: code filenames are spelled like the module's __file__
     uproot_dir = os.path.dirname(__file__) + os.sep
-    frame = sys._getframe(1)
+    frame: Any = sys._getframe(1)
     stacklevel = 2
     while frame is not None and (
         frame.f_code.co_filename.startswith(uproot_dir)
@@ -472,7 +519,10 @@ def warn_outside_uproot(message, category=UserWarning):
 
 
 def _check_unknown_options(
-    options: dict, file_path=None, stacklevel: int = 3, all_local: bool | None = False
+    options: Mapping[str, Any],
+    file_path: Any = None,
+    stacklevel: int = 3,
+    all_local: bool | None = False,
 ) -> None:
     """
     Raise on unrecognized options for uproot's own sources and warn about likely
@@ -531,15 +581,16 @@ def _check_unknown_options(
 
 
 def file_path_to_source_class(
-    file_path_or_object: str | Path | IO, options: dict
-) -> tuple[type[uproot.source.chunk.Source], str | IO]:
+    file_path_or_object: str | os.PathLike[str] | IO[Any],
+    options: Mapping[str, Any],
+) -> tuple[type[uproot.source.chunk.Source], str | IO[Any]]:
     """
     Use a file path to get the :doc:`uproot.source.chunk.Source` class that would read it.
 
     Returns a tuple of (class, file_path) where the class is a subclass of :doc:`uproot.source.chunk.Source`.
     """
 
-    file_path_or_object: str | IO = regularize_path(file_path_or_object)
+    resolved: str | IO[Any] = regularize_path(file_path_or_object)
 
     source_cls = options["handler"]
     if source_cls is not None and not (
@@ -551,9 +602,7 @@ def file_path_to_source_class(
         )
 
     # Infer the source class from the file path
-    if all(
-        callable(getattr(file_path_or_object, attr, None)) for attr in ("read", "seek")
-    ):
+    if all(callable(getattr(resolved, attr, None)) for attr in ("read", "seek")):
         # need a very soft object check for ubuntu python3.8 pyroot ci tests, cannot use uproot._util.is_file_like
         if (
             source_cls is not None
@@ -562,19 +611,17 @@ def file_path_to_source_class(
             raise TypeError(
                 f"'handler' is not ObjectSource for a file-like object: {source_cls!r}"
             )
-        return uproot.source.object.ObjectSource, file_path_or_object
-    elif isinstance(file_path_or_object, str):
+        return uproot.source.object.ObjectSource, resolved
+    elif isinstance(resolved, str):
         source_cls = (
             uproot.source.fsspec.FSSpecSource if source_cls is None else source_cls
         )
-        return source_cls, file_path_or_object
+        return source_cls, resolved
     else:
-        raise TypeError(
-            f"file_path is not a string or file-like object: {file_path_or_object!r}"
-        )
+        raise TypeError(f"file_path is not a string or file-like object: {resolved!r}")
 
 
-def _file_not_found(files, message=None):
+def _file_not_found(files: Any, message: str | None = None) -> FileNotFoundError:
     message = "" if message is None else " (" + message + ")"
 
     return FileNotFoundError(f"""file not found{message}
@@ -601,7 +648,7 @@ Functions that accept many files (uproot.iterate, etc.) also allow:
 """)
 
 
-def memory_size(data, error_message=None) -> int:
+def memory_size(data: int | str, error_message: str | None = None) -> int:
     """
     Regularizes strings like '## kB' and plain integer number of bytes to
     an integer number of bytes.
@@ -656,7 +703,7 @@ def memory_size(data, error_message=None) -> int:
         raise TypeError(error_message)
 
 
-def check_step_size(step_size) -> None:
+def check_step_size(step_size: int | str) -> None:
     """
     Raises an error unless ``step_size`` is a positive number of entries or a
     positive memory size string with units (such as ``"100 MB"``).
@@ -666,17 +713,25 @@ def check_step_size(step_size) -> None:
         f"string with units (such as '100 MB'), not {step_size!r}"
     )
     if isint(step_size):
+        assert isinstance(step_size, int)
         if step_size < 1:
             raise ValueError(message)
     elif memory_size(step_size, message) <= 0:
         raise ValueError(message)
 
 
-def trim_final(basket_arrays, entry_start, entry_stop, entry_offsets, library, branch):
+def trim_final(
+    basket_arrays: Sequence[Any],
+    entry_start: int,
+    entry_stop: int,
+    entry_offsets: Sequence[int],
+    library: uproot.interpretation.library.Library,
+    branch: Any,
+) -> list[Any]:
     """
     Trims the output from a basket_array function and outputs the un-concatenated list of elements.
     """
-    trimmed = []
+    trimmed: list[Any] = []
     start = entry_offsets[0]
     for basket_num, stop in enumerate(entry_offsets[1:]):
         if start <= entry_start and entry_stop <= stop:
@@ -702,7 +757,9 @@ def trim_final(basket_arrays, entry_start, entry_stop, entry_offsets, library, b
     return trimmed
 
 
-def new_class(name, bases, members):
+def new_class(
+    name: str | bytes, bases: tuple[type[Any], ...], members: dict[str, Any]
+) -> type[Any]:
     """
     Create a new class object with ``type(name, bases, members)`` and put it in
     the ``uproot.dynamic`` library.
@@ -715,10 +772,14 @@ def new_class(name, bases, members):
     return out
 
 
-_primitive_awkward_form = {}
+_primitive_awkward_form: dict[numpy.dtype[Any], AwkwardForm] = {}
 
 
-def awkward_form(model, file, context):
+def awkward_form(
+    model: numpy.dtype[Any] | type[uproot.model.Model],
+    file: uproot.reading.ReadOnlyFile,
+    context: Mapping[str, Any],
+) -> AwkwardForm:
     """
     Utility function to get an ``ak.forms.Form`` for a :doc:`uproot.model.Model`.
     """
@@ -750,9 +811,10 @@ def awkward_form(model, file, context):
             elif model == numpy.dtype(numpy.float64):
                 _primitive_awkward_form[model] = awkward.forms.from_json('"float64"')
             elif model.fields is not None:
-                fields = []
-                contents = []
-                for field, (dtype, _) in model.fields.items():
+                fields: list[str] = []
+                contents: list[AwkwardForm] = []
+                for field, field_info in model.fields.items():
+                    dtype = field_info[0]
                     fields.append(field)
                     contents.append(awkward_form(dtype, file, context))
                 # directly return; don't cache RecordForms in _primitive_awkward_form
@@ -768,7 +830,11 @@ def awkward_form(model, file, context):
 
 # Uproot itself no longer calls this (AwkwardForth reads these branches with their
 # own dtypes), but coffea's UprootSourceMapping does, with _fix_awkward_form_of_iter
-def recursively_fix_awkward_form_of_iter(awkward, interpretation, form):
+def recursively_fix_awkward_form_of_iter(
+    awkward: Any,
+    interpretation: uproot.interpretation.Interpretation,
+    form: AwkwardForm,
+) -> AwkwardForm:
     """
     Given an interpretation of a TBranch, fixup any form corresponding to
     a component that cannot be read directly by awkward and needs to go
@@ -777,10 +843,13 @@ def recursively_fix_awkward_form_of_iter(awkward, interpretation, form):
     import uproot.interpretation
 
     if isinstance(interpretation, uproot.interpretation.grouped.AsGrouped):
-        fixed = {}
-        for key, subinterpretation in interpretation.subbranches.items():
-            fixed[key] = recursively_fix_awkward_form_of_iter(
-                awkward, subinterpretation, form.content(key)
+        fixed: dict[str, AwkwardForm] = {}
+        record_form: Any = form
+        key_str: str
+        subinterpretation: uproot.interpretation.Interpretation
+        for key_str, subinterpretation in interpretation.subbranches.items():
+            fixed[key_str] = recursively_fix_awkward_form_of_iter(
+                awkward, subinterpretation, record_form.content(key_str)
             )
         return awkward.forms.RecordForm(
             list(fixed.values()),
@@ -788,12 +857,12 @@ def recursively_fix_awkward_form_of_iter(awkward, interpretation, form):
             parameters=form.parameters,
         )
     elif isinstance(interpretation, uproot.interpretation.objects.AsObjects):
-        return uproot._util.awkward_form_of_iter(awkward, form)
+        return awkward_form_of_iter(awkward, form)
     else:
         return form
 
 
-def awkward_form_of_iter(awkward, form):
+def awkward_form_of_iter(awkward: Any, form: AwkwardForm) -> AwkwardForm:
     """
     Fix an ``ak.forms.Form`` object for a given iterable.
 
@@ -887,7 +956,9 @@ def awkward_form_of_iter(awkward, form):
         raise RuntimeError(f"unrecognized form: {type(form)}")
 
 
-def ak_add_doc_parameters(obj, ak_add_doc, top_level=False):
+def ak_add_doc_parameters(
+    obj: Any, ak_add_doc: bool | Mapping[str, str] | Any, top_level: bool = False
+) -> dict[str, Any]:
     """
     The Awkward parameters that ``ak_add_doc`` gives the form of ``obj``: a TBranch or RField, or
     with ``top_level``, the TTree, RNTuple, TBranch or RField being read as a record.
@@ -909,10 +980,10 @@ def ak_add_doc_parameters(obj, ak_add_doc, top_level=False):
 
 
 def get_ttree_form(
-    ttree,
-    common_keys,
-    ak_add_doc,
-):
+    ttree: Any,
+    common_keys: Sequence[str],
+    ak_add_doc: bool | Mapping[str, str] | Any,
+) -> AwkwardForm:
     contents = []
     for key in common_keys:
         branch = ttree[key]
@@ -928,7 +999,7 @@ def get_ttree_form(
     return awkward.forms.RecordForm(contents, common_keys, parameters=parameters)
 
 
-def damerau_levenshtein(a, b):
+def damerau_levenshtein(a: str, b: str) -> float:
     """
     Calculates the Damerau-Levenshtein distance of two strings.
 
@@ -938,21 +1009,21 @@ def damerau_levenshtein(a, b):
     # Modified Damerau-Levenshtein distance. Adds a middling penalty
     # for capitalization.
     # https://en.wikipedia.org/wiki/Damerau%E2%80%93Levenshtein_distance
-    M = [[0] * (len(b) + 1) for _ in range(len(a) + 1)]
+    M: list[list[float]] = [[0.0] * (len(b) + 1) for _ in range(len(a) + 1)]
 
     for i in range(len(a) + 1):
-        M[i][0] = i
+        M[i][0] = float(i)
     for j in range(len(b) + 1):
-        M[0][j] = j
+        M[0][j] = float(j)
 
     for i in range(1, len(a) + 1):
         for j in range(1, len(b) + 1):
             if a[i - 1] == b[j - 1]:  # Same char
-                cost = 0
+                cost = 0.0
             elif a[i - 1].lower() == b[j - 1].lower():  # Same if lowered
                 cost = 0.5
             else:  # Different char
-                cost = 2
+                cost = 2.0
             M[i][j] = min(
                 M[i - 1][j] + 1,  # Addition
                 M[i][j - 1] + 1,  # Removal
@@ -976,7 +1047,7 @@ def damerau_levenshtein(a, b):
     return M[len(a)][len(b)]
 
 
-def code_to_datetime(code):
+def code_to_datetime(code: int) -> datetime.datetime:
     """
     Converts a ROOT datime code into a Python datetime.
     """
@@ -990,7 +1061,7 @@ def code_to_datetime(code):
     )
 
 
-def datetime_to_code(dt):
+def datetime_to_code(dt: datetime.datetime) -> int:
     """
     Converts a Python datetime into a ROOT datime code.
     """
@@ -1004,7 +1075,7 @@ def datetime_to_code(dt):
     )
 
 
-def objectarray1d(items):
+def objectarray1d(items: Sequence[Any] | Any) -> npt.NDArray[Any]:
     """
     Converts a sized iterable into a 1D object array
 
@@ -1021,7 +1092,7 @@ _regularize_files_braces = re.compile(r"{([^}]*,)*([^}]*)}")
 _regularize_files_isglob = re.compile(r"[\*\?\[\]{}]")
 
 
-def regularize_steps(steps):
+def regularize_steps(steps: Any) -> list[list[int]]:
     out = numpy.array(steps)
 
     if isinstance(steps, dict) or not issubclass(out.dtype.type, numpy.integer):
@@ -1049,36 +1120,41 @@ def regularize_steps(steps):
     if len(out.shape) == 1:
         out = numpy.stack((out[:-1], out[1:]), axis=1)
 
-    return out.tolist()
+    return out.tolist()  # type: ignore[no-any-return]
 
 
 def _regularize_files_inner(
-    files, parse_colon, counter, hasbranches_types, steps_allowed, **options
-):
-    files2 = regularize_path(files)
+    files: Any,
+    parse_colon: bool,
+    counter: list[int],
+    hasbranches_types: tuple[type[Any], ...],
+    steps_allowed: bool,
+    **options: Any,
+) -> Iterator[tuple[Any, str | None, list[list[int]] | None]]:
+    resolved = regularize_path(files)
 
-    maybe_steps = None
+    maybe_steps: list[list[int]] | None = None
 
-    if isinstance(files2, str) and not isinstance(files, str):
+    if isinstance(resolved, str) and not isinstance(files, str):
         parse_colon = False
-        files = files2
+        files_or_str: Any = resolved
+    else:
+        files_or_str = files
 
-    if isinstance(files, str):
+    if isinstance(files_or_str, str):
         if parse_colon:
-            file_path, object_path = file_object_path_split(files)
+            file_path, object_path = file_object_path_split(files_or_str)
         else:
-            file_path, object_path = files, None
+            file_path, object_path = files_or_str, None
 
         # This parses the windows drive letter as a scheme!
         if is_remote_url(file_path):
             # user specified a protocol, so we use fsspec to expand the glob and return the full paths
-            file_names_full = [
-                file.full_name
-                for file in fsspec.open_files(
-                    file_path,
-                    **fsspec_storage_options(options),
-                )
-            ]
+            opened_files: list[Any] = fsspec.open_files(
+                file_path,
+                **fsspec_storage_options(options),
+            )
+            file_names_full: list[str] = [str(file.full_name) for file in opened_files]
             # https://github.com/fsspec/filesystem_spec/issues/1459
             # Not all protocols return the full_name attribute correctly (if they have url parameters)
             for file_name_full in file_names_full:
@@ -1105,22 +1181,26 @@ def _regularize_files_inner(
 
                 seen = set()
                 for result in results:
-                    for match in glob.glob(result):
-                        if match not in seen:
-                            yield match, object_path, maybe_steps
-                            seen.add(match)
+                    for match_path in glob.glob(result):
+                        if match_path not in seen:
+                            yield match_path, object_path, maybe_steps
+                            seen.add(match_path)
 
-    elif isinstance(files, hasbranches_types):
-        yield files, None, maybe_steps
+    elif isinstance(files_or_str, hasbranches_types):
+        yield files_or_str, None, maybe_steps
 
-    elif isinstance(files, dict):
-        for key, maybe_object_path in files.items():
+    elif isinstance(files_or_str, dict):
+        files_dict: Mapping[Any, Any] = files_or_str
+        key: Any
+        maybe_object_path: Any
+        for key, maybe_object_path in files_dict.items():
             if not isinstance(maybe_object_path, (type(None), str, dict)):
                 raise TypeError("object_path may only be a string, dict, or None")
             maybe_steps = None
             if isinstance(maybe_object_path, dict):
-                maybe_steps = maybe_object_path.get("steps", None)
-                object_path = maybe_object_path.get("object_path", None)
+                obj_dict: Mapping[str, Any] = maybe_object_path
+                maybe_steps = obj_dict.get("steps", None)
+                object_path = obj_dict.get("object_path", None)
                 if maybe_steps is not None:
                     if not steps_allowed:
                         raise TypeError(
@@ -1129,7 +1209,7 @@ def _regularize_files_inner(
                     maybe_steps = regularize_steps(maybe_steps)
             else:
                 object_path = maybe_object_path
-            for file_path, _, _ in _regularize_files_inner(
+            for fp, _, _ in _regularize_files_inner(
                 key,
                 False,
                 counter,
@@ -1137,34 +1217,38 @@ def _regularize_files_inner(
                 steps_allowed,
                 **options,
             ):
-                yield file_path, object_path, maybe_steps
+                yield fp, object_path, maybe_steps
 
-    elif isinstance(files, Iterable):
-        for file in files:
+    elif isinstance(files_or_str, Iterable):
+        files_iter: Iterable[Any] = files_or_str
+        file: Any
+        for file in files_iter:
             counter[0] += 1
-            for file_path, object_path, maybe_steps in _regularize_files_inner(
+            for fp, obj_path, steps_item in _regularize_files_inner(
                 file, parse_colon, counter, hasbranches_types, steps_allowed, **options
             ):
-                yield file_path, object_path, maybe_steps
+                yield fp, obj_path, steps_item
 
     else:
         raise TypeError(
             "'files' must be a file path/URL (string or Path), possibly with "
             "a glob pattern (for local files), a dict of "
             "{path/URL: TTree/TBranch/RNTuple name}, actual TTree/TBranch/RNTuple "
-            f"objects, or an iterable of such things, not {files!r}"
+            f"objects, or an iterable of such things, not {files_or_str!r}"
         )
 
 
-def regularize_files(files, steps_allowed, **options):
+def regularize_files(
+    files: Any, steps_allowed: bool = False, **options: Any
+) -> list[tuple[Any, ...]]:
     """
     Common code for regularizing the possible file inputs accepted by uproot so they can be used by uproot internal functions.
     """
     from uproot.behaviors.RNTuple import HasFields
     from uproot.behaviors.TBranch import HasBranches
 
-    out = []
-    seen = set()
+    out: list[tuple[Any, ...]] = []
+    seen: set[tuple[int, str, str | None]] = set()
     counter = [0]
     for file_path, object_path, maybe_steps in _regularize_files_inner(
         files, True, counter, (HasBranches, HasFields), steps_allowed, **options
@@ -1172,15 +1256,17 @@ def regularize_files(files, steps_allowed, **options):
         if isinstance(file_path, str):
             key = (counter[0], file_path, object_path)
             if key not in seen:
-                out.append((file_path, object_path))
                 if maybe_steps is not None:
-                    out[-1] = (*out[-1], maybe_steps)
+                    out.append((file_path, object_path, maybe_steps))
+                else:
+                    out.append((file_path, object_path))
 
                 seen.add(key)
         else:
-            out.append((file_path, object_path))
             if maybe_steps is not None:
-                out[-1] = (*out[-1], maybe_steps)
+                out.append((file_path, object_path, maybe_steps))
+            else:
+                out.append((file_path, object_path))
 
     if len(out) == 0:
         raise _file_not_found(files)
@@ -1189,8 +1275,12 @@ def regularize_files(files, steps_allowed, **options):
 
 
 def regularize_object_path(
-    file_path, object_path, custom_classes, allow_missing, options
-):
+    file_path: PathLike | Any,
+    object_path: str | None,
+    custom_classes: MutableMapping[str, Any] | None,
+    allow_missing: bool,
+    options: dict[str, Any],
+) -> Any:
     """
     Returns the TTree or RNTuple object from given object and file paths.
     """
@@ -1202,7 +1292,7 @@ def regularize_object_path(
         return _NoClose(file_path)
 
     directory = ReadOnlyFile(
-        file_path,
+        cast("str | IO[Any]", file_path),
         object_cache=None,
         array_cache=None,
         custom_classes=custom_classes,
@@ -1211,14 +1301,20 @@ def regularize_object_path(
     return object_in_directory(directory, object_path, allow_missing)
 
 
-def object_in_directory(directory, object_path, allow_missing):
+def object_in_directory(
+    directory: uproot.reading.ReadOnlyDirectory,
+    object_path: str | None,
+    allow_missing: bool,
+) -> Any:
     """
     Returns the object at ``object_path`` in an open ``directory`` — the file's single ``TTree`` or ``RNTuple``
     when ``object_path`` is None — or None when ``allow_missing`` and it is absent.
     """
-    file_path = directory.file.file_path
+    file_path: str = directory.file.file_path
     if object_path is None:
-        objs = directory.keys(filter_classname=["TTree", "ROOT::RNTuple"], cycle=False)
+        objs: list[str] = directory.keys(
+            filter_classname=["TTree", "ROOT::RNTuple"], cycle=False
+        )
         if len(objs) == 0:
             if allow_missing:
                 return None
@@ -1244,7 +1340,7 @@ in file {file_path}"""
         return directory[object_path]
 
 
-def _content_cls_from_name(awkward, name):
+def _content_cls_from_name(awkward: Any, name: str) -> Any:
     if name.endswith("8_U32"):
         name = name[:-5]
     elif name.endswith(("8_32", "8_64")):
@@ -1256,26 +1352,27 @@ def _content_cls_from_name(awkward, name):
     return getattr(awkward.contents, name)
 
 
-def pandas_has_attr_is_numeric(pandas):
+def pandas_has_attr_is_numeric(pandas: Any) -> Callable[[Any], bool]:
     try:
-        function = pandas.api.types.is_any_real_numeric_dtype
+        func: Callable[[Any], bool] = pandas.api.types.is_any_real_numeric_dtype
+        return func
     except AttributeError:
 
-        def function(x):
-            return x.is_numeric
+        def _is_numeric(x: Any) -> bool:
+            return bool(x.is_numeric)
 
-    return function
+        return _is_numeric
 
 
 class _Unset:
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{__name__}.unset"
 
 
 unset = _Unset()
 
 
-def get_array_library(arr):
+def get_array_library(arr: Any) -> str:
     """
     Determine if an array is a NumPy or CuPy ndarray, without importing CuPy.
 

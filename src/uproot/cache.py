@@ -17,12 +17,13 @@ from __future__ import annotations
 __lazy_modules__ = {"threading"}
 
 import threading
-from collections.abc import MutableMapping
+from collections.abc import Hashable, Iterator, MutableMapping
+from typing import Any
 
 import uproot
 
 
-class LRUCache(MutableMapping):
+class LRUCache(MutableMapping[Hashable, Any]):
     """
     Args:
         limit (None or int): Number of objects to allow in the cache before
@@ -42,30 +43,30 @@ class LRUCache(MutableMapping):
     """
 
     @classmethod
-    def sizeof(cls, obj):
+    def sizeof(cls, what: Any) -> int:
         """
         The "size of" an object in this cache is always exactly 1.
         """
         return 1
 
-    def __init__(self, limit):
-        self._limit = limit
-        self._current = 0
-        self._data = {}
+    def __init__(self, limit: int | None) -> None:
+        self._limit: int | None = limit
+        self._current: int = 0
+        self._data: dict[Hashable, Any] = {}
         self._lock = threading.Lock()
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, int | None]:
         return {
             "_limit": self._limit,
         }
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         self._limit = state["_limit"]
         self._current = 0
         self._data = {}
         self._lock = threading.Lock()
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self._limit is None:
             limit = "(no limit)"
         else:
@@ -73,7 +74,7 @@ class LRUCache(MutableMapping):
         return f"<LRUCache {limit} at 0x{id(self):012x}>"
 
     @property
-    def limit(self):
+    def limit(self) -> int | None:
         """
         Number of objects to allow in the cache before evicting the
         least-recently used. If None, this cache never evicts.
@@ -81,13 +82,13 @@ class LRUCache(MutableMapping):
         return self._limit
 
     @property
-    def current(self):
+    def current(self) -> int:
         """
         Current number of items in the cache.
         """
         return self._current
 
-    def keys(self):
+    def keys(self) -> list[Hashable]:  # type: ignore[override]
         """
         Returns a copy of the keys currently in the cache, in least-recently
         used order.
@@ -101,7 +102,7 @@ class LRUCache(MutableMapping):
         with self._lock:
             return list(self._data)
 
-    def values(self):
+    def values(self) -> list[Any]:  # type: ignore[override]
         """
         Returns a copy of the values currently in the cache, in least-recently
         used order.
@@ -115,7 +116,7 @@ class LRUCache(MutableMapping):
         with self._lock:
             return list(self._data.values())
 
-    def items(self):
+    def items(self) -> list[tuple[Hashable, Any]]:  # type: ignore[override]
         """
         Returns a copy of the items currently in the cache, in least-recently
         used order.
@@ -129,14 +130,14 @@ class LRUCache(MutableMapping):
         with self._lock:
             return list(self._data.items())
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: Hashable) -> Any:
         with self._lock:
             out = self._data[where]
             # Move to end (most-recently used)
             self._data[where] = self._data.pop(where)
             return out
 
-    def __setitem__(self, where, what):
+    def __setitem__(self, where: Hashable, what: Any) -> None:
         with self._lock:
             if where in self._data:
                 # Remove old entry so re-insert puts it at the end
@@ -151,17 +152,17 @@ class LRUCache(MutableMapping):
                     self._current -= self.sizeof(val)
                     del self._data[key]
 
-    def __delitem__(self, where):
+    def __delitem__(self, where: Hashable) -> None:
         with self._lock:
             self._current -= self.sizeof(self._data[where])
             del self._data[where]
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Hashable]:
         with self._lock:
             keys = list(self._data)
         yield from keys
 
-    def __len__(self):
+    def __len__(self) -> int:
         with self._lock:
             return len(self._data)
 
@@ -190,10 +191,10 @@ class LRUArrayCache(LRUCache):
     ``array_cache`` than an ``object_cache``.
     """
 
-    default_nbytes = 1024
+    default_nbytes: int = 1024
 
     @classmethod
-    def sizeof(cls, what):
+    def sizeof(cls, what: Any) -> int:
         """
         The "size of" an object in this cache is its
 
@@ -203,18 +204,19 @@ class LRUArrayCache(LRUCache):
         - ``default_nbytes`` otherwise.
         """
         if hasattr(what, "nbytes"):
-            return what.nbytes
+            return int(what.nbytes)
         if hasattr(what, "memory_usage") and callable(what.memory_usage):
-            tmp = what.memory_usage()
+            tmp: Any = what.memory_usage()
             if hasattr(tmp, "sum") and callable(tmp.sum):
-                return tmp.sum()
+                sum_method: Any = tmp.sum
+                return int(sum_method())
         return cls.default_nbytes
 
-    def __init__(self, limit_bytes):
+    def __init__(self, limit_bytes: int | str | None) -> None:
         limit = None if limit_bytes is None else uproot._util.memory_size(limit_bytes)
         super().__init__(limit)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self._limit is None:
             limit = "(no limit)"
         else:
@@ -222,7 +224,7 @@ class LRUArrayCache(LRUCache):
         return f"<LRUArrayCache {limit} at 0x{id(self):012x}>"
 
     @property
-    def limit(self):
+    def limit(self) -> int | None:
         """
         Number of bytes to allow in the cache before evicting the
         least-recently used. If None, this cache never evicts.
@@ -230,7 +232,7 @@ class LRUArrayCache(LRUCache):
         return self._limit
 
     @property
-    def current(self):
+    def current(self) -> int:
         """
         Current number of bytes in the cache.
         """

@@ -12,11 +12,21 @@ __lazy_modules__ = {"importlib"}
 
 import importlib
 import pkgutil
+from typing import Any, Protocol, cast
 
+import uproot
 import uproot.behaviors
 
 
-def behavior_of(classname):
+class _BehaviorOfCallable(Protocol):
+    __name__: str
+    _module_names: list[str]
+    _specializations: list[str]
+
+    def __call__(self, classname: str) -> Any: ...
+
+
+def _behavior_of(classname: str) -> Any:
     """
     Finds and loads the behavior class for C++ (decoded) classname or returns
     None if there isn't one.
@@ -60,6 +70,9 @@ def behavior_of(classname):
     else:
         return cls(specialization)
 
+
+behavior_of: _BehaviorOfCallable = cast(_BehaviorOfCallable, _behavior_of)
+behavior_of.__name__ = "behavior_of"
 
 behavior_of._module_names = [
     module_name
