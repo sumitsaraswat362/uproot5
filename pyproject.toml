@@ -123,6 +123,8 @@ Homepage = "https://github.com/scikit-hep/uproot"
 
 [tool.coverage.report]
 exclude_also = [
+  "@(typing\\.)?overload",
+  "class .*\\bProtocol\\):",
   "if TYPE_CHECKING:",
   "raise AssertionError"
 ]
@@ -138,6 +140,78 @@ version-file = "src/uproot/version.py"
 
 [tool.hatch.version]
 source = "vcs"
+
+[tool.mypy]
+enable_error_code = [
+  "ignore-without-code",
+  "redundant-expr",
+  "truthy-bool"
+]
+files = ["src"]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+ignore_missing_imports = true
+module = [
+  "ROOT",
+  "XRootD.*",
+  "aiohttp.*",
+  "awkward_forth.*",
+  "awkward_pandas.*",
+  "cppyy",
+  "cupy.*",
+  "deflate.*",
+  "isal.*",
+  "kvikio.*",
+  "lz4.*",
+  "numba.*",
+  "nvidia.*",
+  "s3fs.*",
+  "scipy.*",
+  "zstandard.*"
+]
+
+[[tool.mypy.overrides]]
+ignore_errors = true
+module = [
+  "uproot",
+  "uproot._awkwardforth",
+  "uproot._dask",
+  "uproot._graphed",
+  "uproot._util",
+  "uproot.behavior",
+  "uproot.behaviors.*",
+  "uproot.cache",
+  "uproot.compression",
+  "uproot.containers",
+  "uproot.deserialization",
+  "uproot.dynamic",
+  "uproot.exceptions",
+  "uproot.extras",
+  "uproot.interpretation.*",
+  "uproot.language.*",
+  "uproot.model",
+  "uproot.models.*",
+  "uproot.pyroot",
+  "uproot.reading",
+  "uproot.serialization",
+  "uproot.sink.*",
+  "uproot.source.*",
+  "uproot.streamers",
+  "uproot.writing.*"
+]
+
+[tool.pyrefly]
+project-includes = ["src"]
+python-version = "3.11"
+
+[tool.pyrefly.errors]
+not-callable = true
+unknown-argument-type = "error"
+unknown-attribute-type = "error"
+unknown-variable-type = "error"
 
 [tool.pytest.ini_options]
 addopts = ["-ra", "--showlocals", "--strict-markers", "--strict-config", "-p", "no:anyio"]  # no test uses anyio's plugin, which breaks pytest >= 9.2 with anyio < 4.15

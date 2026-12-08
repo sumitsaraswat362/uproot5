@@ -7,6 +7,11 @@ This module defines Uproot-specific exceptions, such as
 
 from __future__ import annotations
 
+__lazy_modules__ = {"collections.abc", "typing"}
+
+from collections.abc import Collection
+from typing import Literal
+
 import uproot
 
 
@@ -43,9 +48,22 @@ class KeyInFileError(KeyError):
     * ``object_path``: a path to the object within the ROOT file.
     """
 
+    key: str
+    because: str
+    cycle: int | Literal["any"] | None
+    keys: Collection[str] | None
+    file_path: str | None
+    object_path: str | None
+
     def __init__(
-        self, key, because="", cycle=None, keys=None, file_path=None, object_path=None
-    ):
+        self,
+        key: str,
+        because: str = "",
+        cycle: int | Literal["any"] | None = None,
+        keys: Collection[str] | None = None,
+        file_path: str | None = None,
+        object_path: str | None = None,
+    ) -> None:
         super().__init__(key)
         self.key = key
         self.because = because
@@ -54,12 +72,12 @@ class KeyInFileError(KeyError):
         self.file_path = file_path
         self.object_path = object_path
 
-    def __str__(self):
+    def __str__(self) -> str:
         because = "" if self.because == "" else " because " + self.because
 
         with_keys = ""
         if self.keys is not None:
-            to_show = None
+            to_show: str | None = None
             keys = self.keys
             cut = 1
             while len(keys) > 1000 and cut < len(self.key):
