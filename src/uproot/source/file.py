@@ -18,12 +18,18 @@ __lazy_modules__ = {"numpy", "queue", "uproot.source.futures"}
 
 import os.path
 import queue
+from typing import IO, TYPE_CHECKING, Any, Self
 
 import numpy
 
 import uproot
 import uproot.source.chunk
 import uproot.source.futures
+
+if TYPE_CHECKING:
+    from types import TracebackType
+
+    import uproot.source.cursor
 
 
 class FileResource(uproot.source.chunk.Resource):
@@ -34,15 +40,15 @@ class FileResource(uproot.source.chunk.Resource):
     A :doc:`uproot.source.chunk.Resource` for a simple file handle.
     """
 
-    def __init__(self, file_path: str):
+    def __init__(self, file_path: str) -> None:
         self._file_path = file_path
         try:
-            self._file = open(self._file_path, "rb")
+            self._file: IO[bytes] = open(self._file_path, "rb")
         except FileNotFoundError as err:
             raise uproot._util._file_not_found(file_path) from err
 
     @property
-    def file(self):
+    def file(self) -> IO[bytes]:
         """
         The Python file handle.
         """
@@ -52,10 +58,15 @@ class FileResource(uproot.source.chunk.Resource):
     def closed(self) -> bool:
         return self._file.closed
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self._file.__exit__(exception_type, exception_value, traceback)
 
     def get(self, start: int, stop: int) -> bytes:
@@ -71,7 +82,9 @@ class FileResource(uproot.source.chunk.Resource):
         return self._file.read(stop - start)
 
     @staticmethod
-    def future(source: uproot.source.chunk.Source, start: int, stop: int):
+    def future(
+        source: uproot.source.chunk.Source, start: int, stop: int
+    ) -> uproot.source.futures.ResourceFuture:
         """
         Args:
             source (:doc:`uproot.source.file.MultithreadedFileSource`): The
@@ -84,7 +97,7 @@ class FileResource(uproot.source.chunk.Resource):
         :ref:`uproot.source.file.FileResource.get` with ``start`` and ``stop``.
         """
 
-        def task(resource):
+        def task(resource: FileResource) -> bytes:
             return resource.get(start, stop)
 
         return uproot.source.futures.ResourceFuture(task)
@@ -101,17 +114,19 @@ class MemmapSource(uproot.source.chunk.Source):
 
     _dtype = uproot.source.chunk.Chunk._dtype
 
-    def __init__(self, file_path: str, **options):
-        self._num_fallback_workers = options["num_fallback_workers"]
+    def __init__(self, file_path: str, **options: Any) -> None:
+        self._num_fallback_workers: int = options["num_fallback_workers"]
         self._fallback_opts = options
         self._num_requests = 0
         self._num_requested_chunks = 0
         self._num_requested_bytes = 0
 
         self._file_path = file_path
+        self._file: numpy.memmap[Any, Any] | None = None
+        self._fallback: MultithreadedFileSource | None = None
         self._open()
 
-    def _open(self):
+    def _open(self) -> None:
         try:
             self._file = numpy.memmap(self._file_path, dtype=self._dtype, mode="r")
             self._fallback = None
@@ -123,7 +138,7 @@ class MemmapSource(uproot.source.chunk.Source):
                 self._file_path, **opts
             )
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         state = dict(self.__dict__)
         state.pop("_file")
         # _open() recreates the fallback; keeping it here would leak its
@@ -131,11 +146,11 @@ class MemmapSource(uproot.source.chunk.Source):
         state.pop("_fallback", None)
         return state
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__ = state
         self._open()
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         path = repr(self._file_path)
         if len(self._file_path) > 10:
             path = repr("..." + self._file_path[-10:])
@@ -153,6 +168,7 @@ class MemmapSource(uproot.source.chunk.Source):
             self._num_requested_chunks += 1
             self._num_requested_bytes += stop - start
 
+            assert self._file is not None
             data = self._file[start:stop]
             future = uproot.source.futures.TrivialFuture(data)
             return uproot.source.chunk.Chunk(self, start, stop, future, is_memmap=True)
@@ -161,7 +177,9 @@ class MemmapSource(uproot.source.chunk.Source):
             return self._fallback.chunk(start, stop)
 
     def chunks(
-        self, ranges: list[tuple[int, int]], notifications: queue.Queue
+        self,
+        ranges: list[tuple[int, int]],
+        notifications: queue.Queue[uproot.source.chunk.Chunk],
     ) -> list[uproot.source.chunk.Chunk]:
         if self._fallback is None:
             if self.closed:
@@ -171,6 +189,7 @@ class MemmapSource(uproot.source.chunk.Source):
             self._num_requested_chunks += len(ranges)
             self._num_requested_bytes += sum(stop - start for start, stop in ranges)
 
+            assert self._file is not None
             chunks = []
             for start, stop in ranges:
                 data = self._file[start:stop]
@@ -186,14 +205,14 @@ class MemmapSource(uproot.source.chunk.Source):
             return self._fallback.chunks(ranges, notifications)
 
     @property
-    def file(self):
+    def file(self) -> numpy.memmap[Any, Any] | None:
         """
         The ``numpy.memmap`` array/file.
         """
         return self._file
 
     @property
-    def fallback(self):
+    def fallback(self) -> MultithreadedFileSource | None:
         """
         If None, the :ref:`uproot.source.file.MemmapSource.file` opened
         successfully and no fallback is needed.
@@ -206,31 +225,52 @@ class MemmapSource(uproot.source.chunk.Source):
     @property
     def closed(self) -> bool:
         if self._fallback is None:
-            return self._file._mmap.closed
+            file_obj: Any = self._file
+            assert file_obj is not None
+            mmap_obj = file_obj._mmap
+            assert mmap_obj is not None
+            return bool(mmap_obj.closed)
         else:
             return self._fallback.closed
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         if self._fallback is None:
-            if hasattr(self._file._mmap, "__enter__"):
-                self._file._mmap.__enter__()
+            file_obj: Any = self._file
+            assert file_obj is not None
+            mmap_obj = file_obj._mmap
+            if hasattr(mmap_obj, "__enter__"):
+                assert mmap_obj is not None
+                mmap_obj.__enter__()
         else:
             self._fallback.__enter__()
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         if self._fallback is None:
-            if hasattr(self._file._mmap, "__exit__"):
-                self._file._mmap.__exit__(exception_type, exception_value, traceback)
+            file_obj: Any = self._file
+            assert file_obj is not None
+            mmap_obj = file_obj._mmap
+            assert mmap_obj is not None
+            if hasattr(mmap_obj, "__exit__"):
+                mmap_obj.__exit__(exception_type, exception_value, traceback)
             else:
-                self._file._mmap.close()
+                mmap_obj.close()
         else:
             self._fallback.__exit__(exception_type, exception_value, traceback)
 
     @property
     def num_bytes(self) -> int:
         if self._fallback is None:
-            return self._file._mmap.size()
+            file_obj: Any = self._file
+            assert file_obj is not None
+            mmap_obj = file_obj._mmap
+            assert mmap_obj is not None
+            return int(mmap_obj.size())
         else:
             return self._fallback.num_bytes
 
@@ -247,19 +287,22 @@ class MultithreadedFileSource(uproot.source.chunk.MultithreadedSource):
 
     ResourceClass = FileResource
 
-    def __init__(self, file_path: str, **options):
+    def __init__(self, file_path: str, **options: Any) -> None:
         self._num_requests = 0
         self._num_requested_chunks = 0
         self._num_requested_bytes = 0
-        self._use_threads = options["use_threads"]
-        self._num_workers = options["num_workers"]
+        self._use_threads: bool = options["use_threads"]
+        self._num_workers: int = options["num_workers"]
 
         self._file_path = file_path
         self._open()
 
-    def _open(self):
+    def _open(self) -> None:
         if self._use_threads:
-            self._executor = uproot.source.futures.ResourceThreadPoolExecutor(
+            self._executor: (
+                uproot.source.futures.ResourceThreadPoolExecutor
+                | uproot.source.futures.ResourceTrivialExecutor
+            ) = uproot.source.futures.ResourceThreadPoolExecutor(
                 [FileResource(self._file_path) for x in range(self._num_workers)]
             )
         else:
@@ -268,11 +311,16 @@ class MultithreadedFileSource(uproot.source.chunk.MultithreadedSource):
             )
         self._num_bytes = os.path.getsize(self._file_path)
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         state = dict(self.__dict__)
         state.pop("_executor")
         return state
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__ = state
         self._open()
+
+    @property
+    def num_bytes(self) -> int:
+        assert self._num_bytes is not None
+        return self._num_bytes

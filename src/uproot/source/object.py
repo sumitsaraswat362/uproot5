@@ -12,9 +12,13 @@ from __future__ import annotations
 
 __lazy_modules__ = {"uproot.source.futures"}
 
-import uproot
+from typing import TYPE_CHECKING, Any, Self
+
 import uproot.source.chunk
 import uproot.source.futures
+
+if TYPE_CHECKING:
+    from types import TracebackType
 
 
 class ObjectResource(uproot.source.chunk.Resource):
@@ -35,27 +39,32 @@ class ObjectResource(uproot.source.chunk.Resource):
     Hence, it is in principle not thread-safe.
     """
 
-    def __init__(self, obj):
+    def __init__(self, obj: Any) -> None:
         self._obj = obj
 
     @property
-    def obj(self):
+    def obj(self) -> Any:
         return self._obj
 
     @property
     def closed(self) -> bool:
-        return getattr(self._obj, "closed", False)
+        return bool(getattr(self._obj, "closed", False))
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         if hasattr(self._obj, "__enter__"):
             self._obj.__enter__()
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         if hasattr(self._obj, "__exit__"):
             self._obj.__exit__(exception_type, exception_value, traceback)
 
-    def get(self, start: int, stop: int):
+    def get(self, start: int, stop: int) -> bytes:
         """
         Args:
             start (int): Seek position of the first byte to include.
@@ -65,10 +74,13 @@ class ObjectResource(uproot.source.chunk.Resource):
         Returns a Python buffer of data between ``start`` and ``stop``.
         """
         self._obj.seek(start)
-        return self._obj.read(stop - start)
+        out: bytes = self._obj.read(stop - start)
+        return out
 
     @staticmethod
-    def future(source: uproot.source.chunk.Source, start: int, stop: int):
+    def future(
+        source: uproot.source.chunk.Source, start: int, stop: int
+    ) -> uproot.source.futures.ResourceFuture:
         """
         Args:
             source (:doc:`uproot.source.object.ObjectSource`): The data source.
@@ -81,7 +93,7 @@ class ObjectResource(uproot.source.chunk.Resource):
         ``stop``.
         """
 
-        def task(resource):
+        def task(resource: ObjectResource) -> bytes:
             return resource.get(start, stop)
 
         return uproot.source.futures.ResourceFuture(task)
@@ -109,7 +121,7 @@ class ObjectSource(uproot.source.chunk.MultithreadedSource):
 
     ResourceClass = ObjectResource
 
-    def __init__(self, obj, **options):
+    def __init__(self, obj: Any, **options: Any) -> None:
         self._num_requests = 0
         self._num_requested_chunks = 0
         self._num_requested_bytes = 0

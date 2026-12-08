@@ -16,13 +16,18 @@ __lazy_modules__ = {"queue", "uproot.source.futures"}
 
 import contextlib
 import queue
+from typing import TYPE_CHECKING, Any, NoReturn, Self
 
 import uproot
 import uproot.source.chunk
 import uproot.source.futures
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Generator, Sequence
+    from types import TracebackType
 
-def get_server_config(file):
+
+def get_server_config(file: Any) -> tuple[int, int]:
     """
     Args:
         file (``XRootD.client.File``): An XRootD file object.
@@ -76,7 +81,7 @@ def get_server_config(file):
 
 
 @contextlib.contextmanager
-def trivial_resource():
+def trivial_resource() -> Generator[None, None, None]:
     yield
 
 
@@ -89,12 +94,12 @@ class XRootDResource(uproot.source.chunk.Resource):
     A :doc:`uproot.source.chunk.Resource` for XRootD connections.
     """
 
-    def __init__(self, file_path: str, timeout: float | None):
+    def __init__(self, file_path: str, timeout: float | None) -> None:
         self._file_path = file_path
         self._timeout = timeout
         self._open()
 
-    def _open(self):
+    def _open(self) -> None:
         XRootD_client = uproot.extras.XRootD_client()
 
         self._file = XRootD_client.File()
@@ -103,12 +108,12 @@ class XRootDResource(uproot.source.chunk.Resource):
         if status.error:
             self._xrd_error(status)
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         state = dict(self.__dict__)
         state.pop("_file")
         return state
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__ = state
         self._open()
 
@@ -118,7 +123,7 @@ class XRootDResource(uproot.source.chunk.Resource):
         else:
             return int(self._timeout)
 
-    def _xrd_error(self, status):
+    def _xrd_error(self, status: Any) -> NoReturn:
         self._file.close(timeout=self._xrd_timeout())
 
         # https://github.com/xrootd/xrootd/blob/8e91462e76ab969720b40fc324714b84e0b4bd42/src/XrdCl/XrdClStatus.hh#L47-L103
@@ -140,7 +145,7 @@ class XRootDResource(uproot.source.chunk.Resource):
         return self._timeout
 
     @property
-    def file(self):
+    def file(self) -> Any:
         """
         The ``XRootD.client.File`` object.
         """
@@ -151,16 +156,21 @@ class XRootDResource(uproot.source.chunk.Resource):
         status, info = self._file.stat(self._xrd_timeout())
         if status.error:
             self._xrd_error(status)
-        return info.size
+        return int(info.size)
 
     @property
     def closed(self) -> bool:
         return not self._file.is_open()
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self._file.close(timeout=self._xrd_timeout())
 
     def get(self, start: int, stop: int) -> bytes:
@@ -177,10 +187,12 @@ class XRootDResource(uproot.source.chunk.Resource):
         )
         if status.error:
             self._xrd_error(status)
-        return data
+        return bytes(data) if not isinstance(data, (bytes, bytearray, memoryview)) else data  # type: ignore[return-value]
 
     @staticmethod
-    def future(source: uproot.source.chunk.Source, start: int, stop: int):
+    def future(
+        source: uproot.source.chunk.Source, start: int, stop: int
+    ) -> uproot.source.futures.ResourceFuture:
         """
         Args:
             source (:doc:`uproot.source.xrootd.MultithreadedXRootDSource`): The
@@ -194,13 +206,15 @@ class XRootDResource(uproot.source.chunk.Resource):
         ``stop``.
         """
 
-        def task(resource):
+        def task(resource: XRootDResource) -> bytes:
             return resource.get(start, stop)
 
         return uproot.source.futures.ResourceFuture(task)
 
     @staticmethod
-    def partfuture(results, start: int, stop: int):
+    def partfuture(
+        results: dict[tuple[int, int], Any], start: int, stop: int
+    ) -> uproot.source.futures.ResourceFuture:
         """
         Returns a :doc:`uproot.source.futures.ResourceFuture` to simply select
         the ``(start, stop)`` item from the ``results`` dict.
@@ -210,20 +224,22 @@ class XRootDResource(uproot.source.chunk.Resource):
         filled by callbacks from :ref:`uproot.source.xrootd.XRootDResource.callbacker`.
         """
 
-        def task(resource):
+        def task(resource: Any) -> Any:
             return results[start, stop]
 
         return uproot.source.futures.ResourceFuture(task)
 
     @staticmethod
-    def mergefuture(partfutures):
+    def mergefuture(
+        partfutures: Sequence[uproot.source.futures.ResourceFuture],
+    ) -> uproot.source.futures.ResourceFuture:
         """
         Returns a :doc:`uproot.source.futures.ResourceFuture` that merges the
         chunks previously submitted via
         :ref:`uproot.source.xrootd.XRootDResource.partfuture` which had to be split
         """
 
-        def task(resource):
+        def task(resource: Any) -> Any:
             if len(partfutures) == 1:
                 return partfutures[0].result()
 
@@ -234,13 +250,17 @@ class XRootDResource(uproot.source.chunk.Resource):
 
         return uproot.source.futures.ResourceFuture(task)
 
-    def callbacker(self, futures, results):
+    def callbacker(
+        self,
+        futures: dict[tuple[int, int], uproot.source.futures.ResourceFuture],
+        results: dict[tuple[int, int], Any],
+    ) -> Callable[[Any, Any, Any], None]:
         """
         Returns an XRootD callback function to fill the ``futures`` and
         ``results``.
         """
 
-        def callback(status, response, hosts):
+        def callback(status: Any, response: Any, hosts: Any) -> None:
             if status.error:
                 try:
                     self._xrd_error(status)
@@ -268,28 +288,31 @@ class XRootDSource(uproot.source.chunk.Source):
 
     ResourceClass = XRootDResource
 
-    def __init__(self, file_path: str, **options):
+    def __init__(self, file_path: str, **options: Any) -> None:
         options = dict(uproot.reading.open.defaults, **options)
 
-        self._timeout = options.get("timeout")
-        self._desired_max_num_elements = options["max_num_elements"]
-        self._use_threads = options["use_threads"]
-        self._num_workers = options["num_workers"]
+        self._timeout: float | None = options.get("timeout")
+        self._desired_max_num_elements: int | None = options["max_num_elements"]
+        self._use_threads: bool = options["use_threads"]
+        self._num_workers: int = options["num_workers"]
         self._num_requests = 0
         self._num_requested_chunks = 0
         self._num_requested_bytes = 0
 
         self._file_path = file_path
-        self._num_bytes = None
+        self._num_bytes: int | None = None
         self._open()
 
-    def _open(self):
+    def _open(self) -> None:
         self._resource = XRootDResource(self._file_path, self._timeout)
 
         # this ThreadPool does not need a resource, it's only used to submit
         # futures that wait for chunks that have been split to merge them.
         if self._use_threads:
-            self._executor = uproot.source.futures.ResourceThreadPoolExecutor(
+            self._executor: (
+                uproot.source.futures.ResourceThreadPoolExecutor
+                | uproot.source.futures.ResourceTrivialExecutor
+            ) = uproot.source.futures.ResourceThreadPoolExecutor(
                 [trivial_resource() for _ in range(self._num_workers)]
             )
         else:
@@ -305,16 +328,16 @@ class XRootDSource(uproot.source.chunk.Source):
                 self._max_num_elements, self._desired_max_num_elements
             )
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         state = dict(self.__dict__)
         state.pop("_executor")
         return state
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__ = state
         self._open()
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         path = repr(self._file_path)
         if len(self._file_path) > 10:
             path = repr("..." + self._file_path[-10:])
@@ -330,7 +353,9 @@ class XRootDSource(uproot.source.chunk.Source):
         return uproot.source.chunk.Chunk(self, start, stop, future)
 
     def chunks(
-        self, ranges: list[tuple[int, int]], notifications: queue.Queue
+        self,
+        ranges: list[tuple[int, int]],
+        notifications: queue.Queue[uproot.source.chunk.Chunk],
     ) -> list[uproot.source.chunk.Chunk]:
         if len(ranges) == 0:
             # nothing to request: don't send an empty vector read
@@ -340,16 +365,16 @@ class XRootDSource(uproot.source.chunk.Source):
         self._num_requested_bytes += sum(stop - start for start, stop in ranges)
 
         # ranges for xrootd vector reads
-        all_request_ranges = [[]]
+        all_request_ranges: list[list[tuple[int, int]]] = [[]]
 
         # dictionary telling us which xrootd request ranges correspond to the
         # actually requested ranges (given as (start, stop))
         # this is to track which requests were split into smaller ranges and have to be merged
-        sub_ranges = {}
+        sub_ranges: dict[tuple[int, int], list[tuple[int, int]]] = {}
 
         def add_request_range(
             start: int, length: int, sub_ranges_list: list[tuple[int, int]]
-        ):
+        ) -> None:
             if len(all_request_ranges[-1]) >= self._max_num_elements:
                 all_request_ranges.append([])
             all_request_ranges[-1].append((start, length))
@@ -380,10 +405,10 @@ class XRootDSource(uproot.source.chunk.Source):
                 add_request_range(start, length, sub_ranges[start, stop])
 
         # submit the xrootd vector reads
-        global_futures = {}
+        global_futures: dict[tuple[int, int], uproot.source.futures.ResourceFuture] = {}
         for request_ranges in all_request_ranges:
             futures = {}
-            results = {}
+            results: dict[tuple[int, int], Any] = {}
             for start, size in request_ranges:
                 stop = start + size
                 partfuture = self.ResourceClass.partfuture(results, start, stop)
@@ -415,7 +440,7 @@ class XRootDSource(uproot.source.chunk.Source):
         return chunks
 
     @property
-    def resource(self):
+    def resource(self) -> XRootDResource:
         """
         The :doc:`uproot.source.xrootd.XRootDResource` object.
         """
@@ -429,7 +454,7 @@ class XRootDSource(uproot.source.chunk.Source):
         return self._timeout
 
     @property
-    def file(self):
+    def file(self) -> Any:
         """
         The ``XRootD.client.File`` object.
         """
@@ -439,10 +464,15 @@ class XRootDSource(uproot.source.chunk.Source):
     def closed(self) -> bool:
         return self._resource.closed
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         # Use shutdown() rather than __exit__() because the executor's resource
         # is trivial_resource(), a contextmanager generator that is never
         # __enter__'d. Calling __exit__() on an un-entered generator advances it
@@ -469,23 +499,26 @@ class MultithreadedXRootDSource(uproot.source.chunk.MultithreadedSource):
 
     ResourceClass = XRootDResource
 
-    def __init__(self, file_path: str, **options):
+    def __init__(self, file_path: str, **options: Any) -> None:
         options = dict(uproot.reading.open.defaults, **options)
 
-        self._num_workers = options["num_workers"]
-        self._timeout = options.get("timeout")
-        self._use_threads = options["use_threads"]
+        self._num_workers: int = options["num_workers"]
+        self._timeout: float | None = options.get("timeout")
+        self._use_threads: bool = options["use_threads"]
         self._num_requests = 0
         self._num_requested_chunks = 0
         self._num_requested_bytes = 0
 
         self._file_path = file_path
-        self._num_bytes = None
+        self._num_bytes: int | None = None
         self._open()
 
-    def _open(self):
+    def _open(self) -> None:
         if self._use_threads:
-            self._executor = uproot.source.futures.ResourceThreadPoolExecutor(
+            self._executor: (
+                uproot.source.futures.ResourceThreadPoolExecutor
+                | uproot.source.futures.ResourceTrivialExecutor
+            ) = uproot.source.futures.ResourceThreadPoolExecutor(
                 [
                     XRootDResource(self._file_path, self._timeout)
                     for _ in range(self._num_workers)
@@ -496,12 +529,12 @@ class MultithreadedXRootDSource(uproot.source.chunk.MultithreadedSource):
                 XRootDResource(self._file_path, self._timeout)
             )
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         state = dict(self.__dict__)
         state.pop("_executor")
         return state
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__ = state
         self._open()
 
@@ -514,10 +547,12 @@ class MultithreadedXRootDSource(uproot.source.chunk.MultithreadedSource):
 
     @property
     def num_bytes(self) -> int:
-        if self._num_bytes is None:
-            if hasattr(self._executor, "workers"):
-                self._num_bytes = self._executor.workers[0].resource.num_bytes
-            else:
-                self._num_bytes = self._executor._resource.num_bytes
-
-        return self._num_bytes
+        if self._num_bytes is not None:
+            return self._num_bytes
+        executor: Any = self._executor
+        if hasattr(executor, "workers"):
+            num_bytes = int(executor.workers[0].resource.num_bytes)
+        else:
+            num_bytes = int(executor._resource.num_bytes)
+        self._num_bytes = num_bytes
+        return num_bytes

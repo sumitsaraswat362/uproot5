@@ -112,7 +112,12 @@ class _DecompressZLIB:
     _method: bytes = b"\x08"
     library: str = "zlib"  # options: "zlib", "isal", "deflate"
 
-    def decompress(self, data: bytes, uncompressed_bytes: int | None = None) -> bytes:
+    def decompress(
+        self,
+        data: bytes | bytearray | memoryview | npt.NDArray[Any],
+        uncompressed_bytes: int | None = None,
+    ) -> bytes:
+        buf: Any = data
         if uncompressed_bytes is None:
             raise ValueError(
                 "zlib decompression requires the number of uncompressed bytes"
@@ -120,15 +125,15 @@ class _DecompressZLIB:
         if self.library == "zlib":
             import zlib
 
-            return zlib.decompress(data, bufsize=uncompressed_bytes)
+            return zlib.decompress(buf, bufsize=uncompressed_bytes)
 
         elif self.library == "isal":
             isal_zlib = uproot.extras.isal().isal_zlib
-            return bytes(isal_zlib.decompress(data, bufsize=uncompressed_bytes))
+            return bytes(isal_zlib.decompress(buf, bufsize=uncompressed_bytes))
 
         elif self.library == "deflate":
             deflate = uproot.extras.deflate()
-            return bytes(deflate.zlib_decompress(data, uncompressed_bytes))
+            return bytes(deflate.zlib_decompress(buf, uncompressed_bytes))
 
         else:
             raise ValueError(
@@ -214,19 +219,24 @@ class _DecompressLZMA:
     _2byte: bytes = b"XZ"
     _method: bytes = b"\x00"
 
-    def decompress(self, data: bytes, uncompressed_bytes: int | None = None) -> bytes:
+    def decompress(
+        self,
+        data: bytes | bytearray | memoryview | npt.NDArray[Any],
+        uncompressed_bytes: int | None = None,
+    ) -> bytes:
+        buf: Any = data
         lzma: Any = getattr(cramjam, "xz", None) or getattr(
             getattr(cramjam, "experimental", None), "lzma", None
         )
         if lzma is None:
             import lzma as std_lzma
 
-            return std_lzma.decompress(data)
+            return std_lzma.decompress(buf)
         if uncompressed_bytes is None:
             raise ValueError(
                 "lzma decompression requires the number of uncompressed bytes"
             )
-        return bytes(lzma.decompress(data, output_len=uncompressed_bytes))
+        return bytes(lzma.decompress(buf, output_len=uncompressed_bytes))
 
 
 class LZMA(Compression, _DecompressLZMA):
@@ -279,13 +289,18 @@ class _DecompressLZ4:
     _2byte: bytes = b"L4"
     _method: bytes = b"\x01"
 
-    def decompress(self, data: bytes, uncompressed_bytes: int | None = None) -> bytes:
+    def decompress(
+        self,
+        data: bytes | bytearray | memoryview | npt.NDArray[Any],
+        uncompressed_bytes: int | None = None,
+    ) -> bytes:
+        buf: Any = data
         lz4 = cramjam.lz4
         if uncompressed_bytes is None:
             raise ValueError(
                 "lz4 block decompression requires the number of uncompressed bytes"
             )
-        return bytes(lz4.decompress_block(data, output_len=uncompressed_bytes))
+        return bytes(lz4.decompress_block(buf, output_len=uncompressed_bytes))
 
 
 class LZ4(Compression, _DecompressLZ4):
@@ -333,13 +348,18 @@ class _DecompressZSTD:
     _2byte: bytes = b"ZS"
     _method: bytes = b"\x01"
 
-    def decompress(self, data: bytes, uncompressed_bytes: int | None = None) -> bytes:
+    def decompress(
+        self,
+        data: bytes | bytearray | memoryview | npt.NDArray[Any],
+        uncompressed_bytes: int | None = None,
+    ) -> bytes:
+        buf: Any = data
         zstd = cramjam.zstd
         if uncompressed_bytes is None:
             raise ValueError(
                 "zstd block decompression requires the number of uncompressed bytes"
             )
-        return bytes(zstd.decompress(data, output_len=uncompressed_bytes))
+        return bytes(zstd.decompress(buf, output_len=uncompressed_bytes))
 
 
 class ZSTD(Compression, _DecompressZSTD):
@@ -504,7 +524,8 @@ def _decompress(
             )
             data = cursor.bytes(chunk, block_compressed_bytes, context)
 
-            computed_checksum = xxhash.xxh64(data).intdigest()
+            lz4_data: Any = data
+            computed_checksum = xxhash.xxh64(lz4_data).intdigest()
             if computed_checksum != expected_checksum:
                 raise ValueError(
                     f"""computed checksum {computed_checksum} didn't match expected checksum {expected_checksum}

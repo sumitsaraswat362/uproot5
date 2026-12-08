@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+__lazy_modules__ = {"typing"}
+
+from typing import Any
+
 import uproot
 
 
@@ -18,26 +22,26 @@ class CuFileSource:
     read requests.
     """
 
-    def __init__(self, file_path, method):
+    def __init__(self, file_path: str, method: str) -> None:
         kvikio = uproot.extras.kvikio()
         self._file_path = file_path
         self._handle = kvikio.CuFile(file_path, method)
 
-        self._futures = []
-        self._requested_chunk_sizes = []
+        self._futures: list[Any] = []
+        self._requested_chunk_sizes: list[int] = []
         self._num_requested_bytes = 0
         self._num_requested_chunks = 0
 
-    def close(self):
+    def close(self) -> None:
         self._handle.close()
 
     def pread(
         self,
-        buffer,
+        buffer: Any,
         size: int,
         file_offset: int = 0,
         task_size: int | None = None,
-    ):
+    ) -> Any:
         self._num_requested_chunks += 1
         self._num_requested_bytes += size
         self._requested_chunk_sizes.append(size)
@@ -48,7 +52,7 @@ class CuFileSource:
         self._futures.append(future)
         return future
 
-    def get_all(self):
+    def get_all(self) -> None:
         """
         Wait for all futures in self._futures to finish.
         """
@@ -56,7 +60,7 @@ class CuFileSource:
             future.get()
 
     @property
-    def futures(self) -> list:
+    def futures(self) -> list[Any]:
         """
         List of kvikio.IOFutures corresponding to all pread() calls
         """
@@ -84,7 +88,7 @@ class CuFileSource:
         return self._num_requested_bytes
 
     @property
-    def requested_chunk_sizes(self) -> list:
+    def requested_chunk_sizes(self) -> list[int]:
         """
         The size of requests that have been made in number of bytes (performance counter).
         """

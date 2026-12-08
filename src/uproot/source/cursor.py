@@ -13,10 +13,21 @@ __lazy_modules__ = {"datetime"}
 import datetime
 import struct
 import sys
+from typing import TYPE_CHECKING, Any
 
 import numpy
 
 import uproot
+
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping
+
+    import numpy.typing as npt
+
+    import uproot.source.chunk
+    from uproot._typing import SupportsWrite
+
+_PyBytes = bytes
 
 _printable_characters = (
     "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM"
@@ -47,17 +58,19 @@ class Cursor:
     requested by :doc:`uproot.deserialization.read_object_any`.
     """
 
-    def __init__(self, index: int, origin: int = 0, refs: dict | None = None):
+    def __init__(
+        self, index: int, origin: int = 0, refs: dict[Any, Any] | None = None
+    ) -> None:
         self._index = index
         self._origin = origin
         self._refs = refs
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         o = "" if self._origin == 0 else f", origin={self._origin}"
 
         if self._refs is None or len(self._refs) == 0:
             r = ""
-        elif self._refs is None or len(self._refs) < 3:
+        elif len(self._refs) < 3:
             r = ", {} refs: {}".format(
                 len(self._refs), ", ".join(str(x) for x in self._refs)
             )
@@ -85,7 +98,7 @@ class Cursor:
         return self._origin
 
     @property
-    def refs(self) -> dict:
+    def refs(self) -> dict[Any, Any]:
         """
         References to data already read in
         :doc:`uproot.deserialization.read_object_any`.
@@ -94,7 +107,7 @@ class Cursor:
             self._refs = {}
         return self._refs
 
-    def displacement(self, other: Cursor = None) -> int:
+    def displacement(self, other: Cursor | None = None) -> int:
         """
         The number of bytes between this :doc:`uproot.source.cursor.Cursor`
         and its :ref:`uproot.source.cursor.Cursor.origin` (if None)
@@ -119,21 +132,21 @@ class Cursor:
         else:
             return Cursor(self._index, origin=self._origin, refs=dict(self._refs))
 
-    def move_to(self, index: int):
+    def move_to(self, index: int) -> None:
         """
         Move the :ref:`uproot.source.cursor.Cursor.index` to a specified seek
         position.
         """
         self._index = index
 
-    def skip(self, num_bytes: int):
+    def skip(self, num_bytes: int) -> None:
         """
         Move the :ref:`uproot.source.cursor.Cursor.index` forward
         ``num_bytes``.
         """
         self._index += num_bytes
 
-    def skip_after(self, obj):
+    def skip_after(self, obj: Any) -> None:
         """
         Move the :ref:`uproot.source.cursor.Cursor.index` just after an object
         that has a starting ``obj.cursor`` and an expected ``obj.num_bytes``.
@@ -151,7 +164,9 @@ class Cursor:
             )
         self._index = start_cursor.index + num_bytes
 
-    def skip_over(self, chunk: uproot.source.chunk.Chunk, context: dict):
+    def skip_over(
+        self, chunk: uproot.source.chunk.Chunk, context: MutableMapping[str, Any]
+    ) -> bool:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -178,9 +193,9 @@ class Cursor:
         self,
         chunk: uproot.source.chunk.Chunk,
         format: struct.Struct,
-        context: dict,
+        context: MutableMapping[str, Any],
         move: bool = True,
-    ):
+    ) -> tuple[Any, ...]:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -200,15 +215,16 @@ class Cursor:
         stop = start + format.size
         if move:
             self._index = stop
-        return format.unpack(chunk.get(start, stop, self, context))
+        buf: Any = chunk.get(start, stop, self, context)
+        return format.unpack(buf)
 
     def field(
         self,
         chunk: uproot.source.chunk.Chunk,
         format: struct.Struct,
-        context: dict,
+        context: MutableMapping[str, Any],
         move: bool = True,
-    ):
+    ) -> Any:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -228,10 +244,14 @@ class Cursor:
         stop = start + format.size
         if move:
             self._index = stop
-        return format.unpack(chunk.get(start, stop, self, context))[0]
+        buf: Any = chunk.get(start, stop, self, context)
+        return format.unpack(buf)[0]
 
     def double32(
-        self, chunk: uproot.source.chunk.Chunk, context: dict, move: bool = True
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        context: MutableMapping[str, Any],
+        move: bool = True,
     ) -> float:
         """
         Args:
@@ -250,13 +270,14 @@ class Cursor:
         stop = start + _raw_double32.size
         if move:
             self._index = stop
-        return _raw_double32.unpack(chunk.get(start, stop, self, context))[0]
+        buf: Any = chunk.get(start, stop, self, context)
+        return float(_raw_double32.unpack(buf)[0])
 
     def float16(
         self,
         chunk: uproot.source.chunk.Chunk,
         num_bits: int,
-        context: dict,
+        context: MutableMapping[str, Any],
         move: bool = True,
     ) -> float:
         """
@@ -280,7 +301,8 @@ class Cursor:
         if move:
             self._index = stop
 
-        exponent, mantissa = _raw_float16.unpack(chunk.get(start, stop, self, context))
+        buf: Any = chunk.get(start, stop, self, context)
+        exponent, mantissa = _raw_float16.unpack(buf)
         out = numpy.array([exponent], numpy.int32)
         out <<= 23
         out |= (mantissa & ((1 << (num_bits + 1)) - 1)) << (23 - num_bits)
@@ -289,9 +311,14 @@ class Cursor:
         if (1 << (num_bits + 1) & mantissa) != 0:
             out = -out
 
-        return out.item()
+        return float(out.item())
 
-    def byte(self, chunk: uproot.source.chunk.Chunk, context: dict, move: bool = True):
+    def byte(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        context: MutableMapping[str, Any],
+        move: bool = True,
+    ) -> npt.NDArray[numpy.uint8]:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -309,7 +336,13 @@ class Cursor:
             self._index += 1
         return out
 
-    def bytes(self, chunk, length, context, move=True):
+    def bytes(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        length: int,
+        context: MutableMapping[str, Any],
+        move: bool = True,
+    ) -> npt.NDArray[numpy.uint8]:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -333,10 +366,10 @@ class Cursor:
         self,
         chunk: uproot.source.chunk.Chunk,
         length: int,
-        dtype: numpy.dtype,
-        context: dict,
+        dtype: numpy.dtype[Any],
+        context: MutableMapping[str, Any],
         move: bool = True,
-    ) -> numpy.ndarray:
+    ) -> npt.NDArray[Any]:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -361,8 +394,11 @@ class Cursor:
     _i4 = numpy.dtype(">i4")
 
     def bytestring(
-        self, chunk: uproot.source.chunk.Chunk, context: dict, move: bool = True
-    ) -> bytes:
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        context: MutableMapping[str, Any],
+        move: bool = True,
+    ) -> _PyBytes:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -381,7 +417,7 @@ class Cursor:
         """
         start = self._index
         stop = start + 1
-        length = chunk.get(start, stop, self, context)[0]
+        length: Any = chunk.get(start, stop, self, context)[0]
         if length == 255:
             start = stop
             stop = start + 4
@@ -394,7 +430,10 @@ class Cursor:
         return chunk.get(start, stop, self, context).tobytes()
 
     def string(
-        self, chunk: uproot.source.chunk.Chunk, context: dict, move: bool = True
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        context: MutableMapping[str, Any],
+        move: bool = True,
     ) -> str:
         """
         Args:
@@ -419,10 +458,10 @@ class Cursor:
     def bytestring_with_length(
         self,
         chunk: uproot.source.chunk.Chunk,
-        context: dict,
+        context: MutableMapping[str, Any],
         length: int,
         move: bool = True,
-    ) -> bytes:
+    ) -> _PyBytes:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -446,7 +485,7 @@ class Cursor:
     def string_with_length(
         self,
         chunk: uproot.source.chunk.Chunk,
-        context: dict,
+        context: MutableMapping[str, Any],
         length: int,
         move: bool = True,
     ) -> str:
@@ -468,7 +507,10 @@ class Cursor:
         )
 
     def classname(
-        self, chunk: uproot.source.chunk.Chunk, context: dict, move: bool = True
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        context: MutableMapping[str, Any],
+        move: bool = True,
     ) -> str:
         """
         Args:
@@ -497,10 +539,13 @@ of file path {chunk.source.file_path}"""
         return remainder[: local_stop - 1].tobytes().decode(errors="surrogateescape")
 
     def rntuple_string(
-        self, chunk: uproot.source.chunk.Chunk, context: dict, move: bool = True
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        context: MutableMapping[str, Any],
+        move: bool = True,
     ) -> str:
         if move:
-            length = self.field(chunk, _rntuple_string_length, context)
+            length: int = self.field(chunk, _rntuple_string_length, context)
             return self.string_with_length(chunk, context, length)
         else:
             index = self._index
@@ -509,7 +554,10 @@ of file path {chunk.source.file_path}"""
             return out
 
     def rntuple_datetime(
-        self, chunk: uproot.source.chunk.Chunk, context: dict, move: bool = True
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        context: MutableMapping[str, Any],
+        move: bool = True,
     ) -> datetime.datetime:
         raw = self.field(chunk, _rntuple_datetime, context, move=move)
         return datetime.datetime.fromtimestamp(raw)
@@ -517,12 +565,14 @@ of file path {chunk.source.file_path}"""
     def debug(
         self,
         chunk: uproot.source.chunk.Chunk,
-        context: dict = {},  # noqa: B006 (it's not actually mutated in the function)
+        context: MutableMapping[
+            str, Any
+        ] = {},  # noqa: B006 (it's not actually mutated in the function)
         limit_bytes: int | None = None,
-        dtype: numpy.dtype = None,
+        dtype: npt.DTypeLike | None = None,
         offset: int = 0,
-        stream=sys.stdout,
-    ):
+        stream: SupportsWrite = sys.stdout,
+    ) -> None:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Data to examine.
@@ -569,38 +619,46 @@ of file path {chunk.source.file_path}"""
         if limit_bytes is not None:
             data = data[:limit_bytes]
 
+        interpreted: list[Any] = []
+        numpy_dtype: numpy.dtype[Any] | None = None
+        formatter = ""
         if dtype is not None:
-            if not isinstance(dtype, numpy.dtype):
-                dtype = numpy.dtype(dtype)
+            numpy_dtype = (
+                dtype if isinstance(dtype, numpy.dtype) else numpy.dtype(dtype)
+            )
 
             interpreted = [None] * len(data)
             i = offset
             interpreted_length = (
-                (len(data) - offset) // dtype.itemsize
-            ) * dtype.itemsize
-            for x in data[offset : offset + interpreted_length].view(dtype):
-                i += dtype.itemsize
+                (len(data) - offset) // numpy_dtype.itemsize
+            ) * numpy_dtype.itemsize
+            for x in data[offset : offset + interpreted_length].view(numpy_dtype):
+                i += numpy_dtype.itemsize
                 interpreted[i - 1] = x
 
-            formatter = f"{{0:>{dtype.itemsize * 4 - 1}.{dtype.itemsize * 4 - 1}s}}"
+            formatter = (
+                f"{{0:>{numpy_dtype.itemsize * 4 - 1}.{numpy_dtype.itemsize * 4 - 1}s}}"
+            )
 
         for line_start in range(0, int(numpy.ceil(len(data) / 20.0)) * 20, 20):
             line_data = data[line_start : line_start + 20]
 
             prefix = ""
-            if dtype is not None:
+            line_interpreted: list[Any] = []
+            interpreted_prefix = ""
+            if numpy_dtype is not None:
                 nones = 0
                 for x in interpreted[line_start:]:
                     if x is None:
                         nones += 1
                     else:
                         break
-                fill = max(0, dtype.itemsize - 1 - nones)
+                fill = max(0, numpy_dtype.itemsize - 1 - nones)
                 line_interpreted = [None] * fill + interpreted[
                     line_start : line_start + 20
                 ]
                 prefix = "    " * fill
-                interpreted_prefix = "    " * (fill + nones + 1 - dtype.itemsize)
+                interpreted_prefix = "    " * (fill + nones + 1 - numpy_dtype.itemsize)
 
             stream.write(prefix + ("--+-" * 20) + "\n")
             stream.write(prefix + " ".join(f"{x:3d}" for x in line_data) + "\n")
@@ -613,7 +671,7 @@ of file path {chunk.source.file_path}"""
                 + "\n"
             )
 
-            if dtype is not None:
+            if numpy_dtype is not None:
                 stream.write(
                     interpreted_prefix
                     + " ".join(

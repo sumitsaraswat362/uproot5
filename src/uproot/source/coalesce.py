@@ -11,15 +11,19 @@ __lazy_modules__ = {
     "collections.abc",
     "concurrent.futures",
     "queue",
+    "typing",
+    "uproot._util",
     "uproot.exceptions",
     "uproot.source.chunk",
 }
 
 import queue
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future
 from dataclasses import dataclass
+from typing import Any
 
+import uproot._util
 import uproot.exceptions
 import uproot.source.chunk
 
@@ -47,25 +51,29 @@ def _read_error(item: BaseException, description: str) -> OSError:
         ),
         uproot.exceptions.CoalescedReadError,
     )
+    error: OSError
     if isinstance(item, OSError) and item.errno is not None:
         error = error_type(item.errno, message, item.filename)
     else:
         error = error_type(message)
     # lets allow_read_errors_with_report match on the original error
-    error.coalesced_read = True
+    error_with_flag: Any = error
+    error_with_flag.coalesced_read = True
     return error
 
 
 class SliceFuture:
-    def __init__(self, parent: Future, s: slice | int, description: str = ""):
+    def __init__(self, parent: Any, s: slice | int, description: str = "") -> None:
         self._parent = parent
         self._s = s
         self._description = description
 
-    def add_done_callback(self, callback, *, context=None):
+    def add_done_callback(
+        self, callback: Callable[[Any], Any], *, context: Any = None
+    ) -> None:
         self._parent.add_done_callback(callback)
 
-    def result(self, timeout=None):
+    def result(self, timeout: float | None = None) -> Any:
         if uproot._util.wasm:
             # Pyodide futures don't support timeout
             result = self._parent.result()
@@ -82,7 +90,7 @@ class SliceFuture:
 class RangeRequest:
     start: int
     stop: int
-    future: Future | None
+    future: Any
 
 
 @dataclass
@@ -91,24 +99,25 @@ class Cluster:
     _stop: int | None = None
 
     @property
-    def start(self):
+    def start(self) -> int:
         # since these are built from sorted ranges, this is the min start
         return self.ranges[0].start
 
     @property
-    def stop(self):
+    def stop(self) -> int:
         # Note: in order for this to work one has to use `append` for adding new ranges
+        assert self._stop is not None
         return self._stop
 
-    def append(self, range):
+    def append(self, range: RangeRequest) -> None:
         if self._stop is None or range.stop > self._stop:
             self._stop = range.stop
         self.ranges.append(range)
 
-    def __len__(self):
+    def __len__(self) -> int:
         return self.stop - self.start
 
-    def set_future(self, future: Future):
+    def set_future(self, future: Any) -> None:
         for range in self.ranges:
             local_start = range.start - self.start
             local_stop = range.stop - self.start
@@ -119,16 +128,18 @@ class Cluster:
 class CoalescedRequest:
     clusters: list[Cluster]
 
-    def ranges(self):
+    def ranges(self) -> list[tuple[int, int]]:
         return [(cluster.start, cluster.stop) for cluster in self.clusters]
 
-    def set_future(self, future: Future, file_path: str):
+    def set_future(self, future: Future[Any] | Any, file_path: str) -> None:
         for i, cluster in enumerate(self.clusters):
             description = f"{file_path!r} bytes {cluster.start}:{cluster.stop}"
             cluster.set_future(SliceFuture(future, i, description))
 
 
-def _merge_adjacent(ranges: list[RangeRequest], config: CoalesceConfig):
+def _merge_adjacent(
+    ranges: list[RangeRequest], config: CoalesceConfig
+) -> Iterator[Cluster]:
     sorted_ranges = sorted(ranges, key=lambda r: r.start)
     cluster = Cluster([])
     for current_range in sorted_ranges:
@@ -140,7 +151,9 @@ def _merge_adjacent(ranges: list[RangeRequest], config: CoalesceConfig):
         yield cluster
 
 
-def _coalesce(ranges: list[RangeRequest], config: CoalesceConfig):
+def _coalesce(
+    ranges: list[RangeRequest], config: CoalesceConfig
+) -> Iterator[CoalescedRequest]:
     clusters: list[Cluster] = []
     request_bytes: int = 0
     first_request = True
@@ -162,11 +175,11 @@ def _coalesce(ranges: list[RangeRequest], config: CoalesceConfig):
 
 def coalesce_requests(
     ranges: list[tuple[int, int]],
-    submit_fn: Callable[[list[tuple[int, int]]], Future],
+    submit_fn: Callable[[list[tuple[int, int]]], Any],
     source: uproot.source.chunk.Source,
-    notifications: queue.Queue,
+    notifications: queue.Queue[uproot.source.chunk.Chunk],
     config: CoalesceConfig | None = None,
-):
+) -> list[uproot.source.chunk.Chunk]:
     if config is None:
         config = DEFAULT_CONFIG
     all_requests = [RangeRequest(start, stop, None) for start, stop in ranges]
@@ -174,7 +187,7 @@ def coalesce_requests(
         future = submit_fn(merged_request.ranges())
         merged_request.set_future(future, source.file_path)
 
-    def chunkify(req: RangeRequest):
+    def chunkify(req: RangeRequest) -> uproot.source.chunk.Chunk:
         chunk = uproot.source.chunk.Chunk(source, req.start, req.stop, req.future)
         if uproot._util.wasm:
             # Callbacks don't work in pyodide yet, so we call the notifier directly

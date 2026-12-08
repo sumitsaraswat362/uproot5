@@ -33,14 +33,26 @@ import re
 import socket
 import threading
 import urllib.parse
+from typing import TYPE_CHECKING, Any, Protocol, Self
 from urllib.parse import urlparse
 
 import uproot
 import uproot.source.chunk
 import uproot.source.futures
 
+if TYPE_CHECKING:
+    from types import TracebackType
 
-def make_connection(parsed_url: urllib.parse.ParseResult, timeout: float | None):
+
+class _ResponseStream(Protocol):
+    def read(self, length: int, /) -> bytes: ...
+
+    def readline(self) -> bytes: ...
+
+
+def make_connection(
+    parsed_url: urllib.parse.ParseResult, timeout: float | None
+) -> http.client.HTTPConnection:
     """
     Args:
         parsed_url (``urllib.parse.ParseResult``): The URL to connect to, which
@@ -56,11 +68,12 @@ def make_connection(parsed_url: urllib.parse.ParseResult, timeout: float | None)
     if timeout is None and socket.getdefaulttimeout() is None:
         timeout = 30
 
+    hostname = parsed_url.hostname or ""
     if parsed_url.scheme == "https":
-        return HTTPSConnection(parsed_url.hostname, parsed_url.port, timeout=timeout)
+        return HTTPSConnection(hostname, parsed_url.port, timeout=timeout)
 
     elif parsed_url.scheme == "http":
-        return HTTPConnection(parsed_url.hostname, parsed_url.port, timeout)
+        return HTTPConnection(hostname, parsed_url.port, timeout)
 
     else:
         raise ValueError(
@@ -68,7 +81,7 @@ def make_connection(parsed_url: urllib.parse.ParseResult, timeout: float | None)
         )
 
 
-def full_path(parsed_url) -> str:
+def full_path(parsed_url: urllib.parse.ParseResult) -> str:
     """
     Returns the ``parsed_url.path`` with ``"?"`` and the ``parsed_url.query``
     if it exists, just the path otherwise.
@@ -79,7 +92,7 @@ def full_path(parsed_url) -> str:
         return parsed_url.path
 
 
-def basic_auth_headers(parsed_url):
+def basic_auth_headers(parsed_url: urllib.parse.ParseResult) -> dict[str, str]:
     """
     Returns the headers required for basic authorization, if parsed_url contains
     a username / password pair, otherwise returns an empty dict
@@ -95,7 +108,9 @@ def basic_auth_headers(parsed_url):
     return ret
 
 
-def get_num_bytes(file_path: str, parsed_url: urllib.parse.ParseResult, timeout) -> int:
+def get_num_bytes(
+    file_path: str, parsed_url: urllib.parse.ParseResult, timeout: float | None
+) -> int:
     """
     Args:
         file_path (str): The URL to access as a raw string.
@@ -167,7 +182,7 @@ class HTTPResource(uproot.source.chunk.Resource):
     in principle, it could.
     """
 
-    def __init__(self, file_path, timeout):
+    def __init__(self, file_path: str, timeout: float | None) -> None:
         self._file_path = file_path
         self._timeout = timeout
         self._parsed_url = urlparse(file_path)
@@ -181,26 +196,33 @@ class HTTPResource(uproot.source.chunk.Resource):
         return self._timeout
 
     @property
-    def parsed_url(self):
+    def parsed_url(self) -> urllib.parse.ParseResult:
         """
         A ``urllib.parse.ParseResult`` version of the ``file_path``.
         """
         return self._parsed_url
 
     @property
-    def auth_headers(self):
+    def auth_headers(self) -> dict[str, str]:
         """
         Returns a dict containing auth headers, if any for this resource
         """
         return self._auth_headers
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         pass
 
-    def get(self, connection, start: int, stop: int) -> bytes:
+    def get(
+        self, connection: http.client.HTTPConnection, start: int, stop: int
+    ) -> bytes:
         """
         Args:
             start (int): Seek position of the first byte to include.
@@ -214,6 +236,7 @@ class HTTPResource(uproot.source.chunk.Resource):
         if response.status == 404:
             response.close()
             connection.close()
+            assert self.file_path is not None
             raise uproot._util._file_not_found(self.file_path, "HTTP(S) returned 404")
 
         if 300 <= response.status < 400:
@@ -250,7 +273,9 @@ for URL {self._file_path}"""
             connection.close()
 
     @staticmethod
-    def future(source: uproot.source.chunk.Source, start: int, stop: int):
+    def future(
+        source: HTTPSource | MultithreadedHTTPSource, start: int, stop: int
+    ) -> uproot.source.futures.ResourceFuture:
         """
         Args:
             source (:doc:`uproot.source.http.HTTPSource` or :doc:`uproot.source.http.MultithreadedHTTPSource`): The
@@ -265,7 +290,7 @@ for URL {self._file_path}"""
         # The default implementation doesn't work in Pyodide
         if uproot._util.wasm:
 
-            def task(resource):
+            def wasm_task(resource: HTTPResource) -> bytes:
                 import requests
 
                 # https://requests.readthedocs.io/en/latest/user/advanced/#timeouts
@@ -278,9 +303,9 @@ for URL {self._file_path}"""
                     ),
                     timeout=timeout,
                 )
-                return r.content
+                return bytes(r.content)
 
-            return uproot.source.futures.ResourceFuture(task)
+            return uproot.source.futures.ResourceFuture(wasm_task)
 
         connection = make_connection(source.parsed_url, source.timeout)
         connection.request(
@@ -289,19 +314,19 @@ for URL {self._file_path}"""
             headers=dict({"Range": f"bytes={start}-{stop - 1}"}, **source.auth_headers),
         )
 
-        def task(resource):
+        def http_task(resource: HTTPResource) -> bytes:
             return resource.get(connection, start, stop)
 
-        return uproot.source.futures.ResourceFuture(task)
+        return uproot.source.futures.ResourceFuture(http_task)
 
     @staticmethod
     def multifuture(
-        source: uproot.source.chunk.Source,
-        range_header: dict,
+        source: HTTPSource,
+        range_header: dict[str, str],
         ranges: list[tuple[int, int]],
-        futures,
-        results,
-    ):
+        futures: dict[tuple[int, int], uproot.source.futures.ResourceFuture],
+        results: dict[tuple[int, int], Any],
+    ) -> uproot.source.futures.ResourceFuture:
         """
         Args:
             source (:doc:`uproot.source.http.HTTPSource`): The data source.
@@ -327,10 +352,10 @@ for URL {self._file_path}"""
         # The default implementation doesn't work in Pyodide
         if uproot._util.wasm:
 
-            def task(resource):
+            def wasm_task(resource: HTTPResource) -> None:
                 resource.handle_no_multipart(source, ranges, futures, results)
 
-            return uproot.source.futures.ResourceFuture(task)
+            return uproot.source.futures.ResourceFuture(wasm_task)
 
         connection = make_connection(source.parsed_url, source.timeout)
 
@@ -340,9 +365,9 @@ for URL {self._file_path}"""
             headers=dict(**range_header, **source.auth_headers),
         )
 
-        def task(resource):
+        def multipart_task(resource: HTTPResource) -> None:
             nonlocal connection
-            response = None
+            response: http.client.HTTPResponse | None = None
             try:
                 response = connection.getresponse()
 
@@ -361,7 +386,7 @@ for URL {self._file_path}"""
                                     **source.auth_headers,
                                 },
                             )
-                            task(resource)
+                            multipart_task(resource)
                             return
 
                     raise http.client.HTTPException(
@@ -387,7 +412,7 @@ for URL {source.file_path}"""
                     response.close()
                 connection.close()
 
-        return uproot.source.futures.ResourceFuture(task)
+        return uproot.source.futures.ResourceFuture(multipart_task)
 
     _content_range_size = re.compile(
         b"Content-Range: bytes ([0-9]+-[0-9]+)/([0-9]+)", re.IGNORECASE
@@ -415,18 +440,19 @@ for URL {source.file_path}"""
 
     def handle_no_multipart(
         self,
-        source: uproot.source.chunk.Source,
+        source: HTTPSource,
         ranges: list[tuple[int, int]],
-        futures,
-        results,
-    ):
+        futures: dict[tuple[int, int], uproot.source.futures.ResourceFuture],
+        results: dict[tuple[int, int], Any],
+    ) -> None:
         """
         Helper function for :ref:`uproot.source.http.HTTPResource.multifuture`
         to handle a lack of multipart GET support.
         """
         source._set_fallback()
 
-        notifications = queue.Queue()
+        notifications: queue.Queue[uproot.source.chunk.Chunk] = queue.Queue()
+        assert source.fallback is not None
         source.fallback.chunks(ranges, notifications)
 
         for _ in range(len(ranges)):
@@ -436,16 +462,17 @@ for URL {source.file_path}"""
 
     def handle_multipart(
         self,
-        source: uproot.source.chunk.Source,
-        futures,
-        results,
+        source: HTTPSource,
+        futures: dict[tuple[int, int], uproot.source.futures.ResourceFuture],
+        results: dict[tuple[int, int], Any],
         response: http.client.HTTPResponse,
         ranges: list[tuple[int, int]],
-    ):
+    ) -> None:
         """
         Helper function for :ref:`uproot.source.http.HTTPResource.multifuture`
         to handle the multipart GET response.
         """
+        response_buffer: _ResponseStream
         if hasattr(response, "readline"):
             response_buffer = response
         else:
@@ -459,8 +486,8 @@ for URL {source.file_path}"""
                 self.handle_no_multipart(source, ranges, original_futures, results)
                 return
 
-            start, last = range_string.split(b"-")
-            start, last = int(start), int(last)
+            start_bytes, last_bytes = range_string.split(b"-")
+            start, last = int(start_bytes), int(last_bytes)
             stop = last + 1
 
             length = stop - start
@@ -488,10 +515,10 @@ for URL {self._file_path}"""
                         if now == future_start:
                             break
                     else:
-                        range_string = range_string.decode("utf-8", "surrogateescape")
+                        range_text = range_string.decode("utf-8", "surrogateescape")
                         expecting = ", ".join(f"{a}-{b - 1}" for a, b in futures)
                         raise http.client.HTTPException(
-                            f"""unrecognized byte range in headers of HTTP multipart: {range_string!r}
+                            f"""unrecognized byte range in headers of HTTP multipart: {range_text!r}
 
     expecting: {expecting}
 
@@ -505,12 +532,15 @@ for URL {self._file_path}"""
                     found._run(self)
                     now = future_stop
 
-    def next_header(self, response_buffer):
+    def next_header(
+        self, response_buffer: _ResponseStream
+    ) -> tuple[bytes | None, int | None]:
         """
         Helper function for :ref:`uproot.source.http.HTTPResource.multifuture`
         to return the next header from the ``response_buffer``.
         """
-        range_string, size = None, None
+        range_string: bytes | None = None
+        size: int | None = None
         # Read the part headers up to (and including) the blank line that
         # separates them from the body, capturing the Content-Range wherever it
         # appears. The Content-Range is not guaranteed to be the last header, so
@@ -544,7 +574,9 @@ for URL {self._file_path}"""
         return range_string, size
 
     @staticmethod
-    def partfuture(results, start: int, stop: int):
+    def partfuture(
+        results: dict[tuple[int, int], Any], start: int, stop: int
+    ) -> uproot.source.futures.ResourceFuture:
         """
         Returns a :doc:`uproot.source.futures.ResourceFuture` to simply select
         the ``(start, stop)`` item from the ``results`` dict.
@@ -554,7 +586,7 @@ for URL {self._file_path}"""
         filled by a single :ref:`uproot.source.http.HTTPResource.multifuture`.
         """
 
-        def task(resource):
+        def task(resource: HTTPResource) -> Any:
             return results[start, stop]
 
         return uproot.source.futures.ResourceFuture(task)
@@ -563,11 +595,11 @@ for URL {self._file_path}"""
 class _ResponseBuffer:
     CHUNK = 1024
 
-    def __init__(self, stream):
+    def __init__(self, stream: _ResponseStream) -> None:
         self.already_read = b""
         self.stream = stream
 
-    def read(self, length: int):
+    def read(self, length: int) -> bytes:
         if length < len(self.already_read):
             out = self.already_read[:length]
             self.already_read = self.already_read[length:]
@@ -618,25 +650,25 @@ class HTTPSource(uproot.source.chunk.Source):
 
     ResourceClass = HTTPResource
 
-    def __init__(self, file_path: str, **options):
+    def __init__(self, file_path: str, **options: Any) -> None:
         options = dict(uproot.reading.open.defaults, **options)
 
-        self._num_fallback_workers = options["num_fallback_workers"]
-        self._timeout = options.get("timeout")
+        self._num_fallback_workers: int = options["num_fallback_workers"]
+        self._timeout: float | None = options.get("timeout")
         self._num_requests = 0
         self._num_requested_chunks = 0
         self._num_requested_bytes = 0
 
-        self._use_threads = options["use_threads"]
+        self._use_threads: bool = options["use_threads"]
         self._file_path = file_path
-        self._num_bytes = None
+        self._num_bytes: int | None = None
 
-        self._fallback = None
+        self._fallback: MultithreadedHTTPSource | None = None
         self._fallback_lock = threading.Lock()
         self._fallback_options = options.copy()
         self._fallback_options["num_workers"] = self._num_fallback_workers
 
-        self._http_max_header_bytes = options["http_max_header_bytes"]
+        self._http_max_header_bytes: int = options["http_max_header_bytes"]
 
         # Parse the URL here, so that we can expose these fields
         self._parsed_url = urlparse(file_path)
@@ -644,9 +676,12 @@ class HTTPSource(uproot.source.chunk.Source):
 
         self._open()
 
-    def _open(self):
+    def _open(self) -> None:
         if self._use_threads:
-            self._executor = uproot.source.futures.ResourceThreadPoolExecutor(
+            self._executor: (
+                uproot.source.futures.ResourceThreadPoolExecutor
+                | uproot.source.futures.ResourceTrivialExecutor
+            ) = uproot.source.futures.ResourceThreadPoolExecutor(
                 [HTTPResource(self._file_path, self._timeout)]
             )
         else:
@@ -654,18 +689,18 @@ class HTTPSource(uproot.source.chunk.Source):
                 HTTPResource(self._file_path, self._timeout)
             )
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         state = dict(self.__dict__)
         state.pop("_executor")
         state.pop("_fallback_lock")
         return state
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__ = state
         self._fallback_lock = threading.Lock()
         self._open()
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         path = repr(self._file_path)
         if len(self._file_path) > 10:
             path = repr("..." + self._file_path[-10:])
@@ -687,7 +722,7 @@ class HTTPSource(uproot.source.chunk.Source):
     def chunks(
         self,
         ranges: list[tuple[int, int]],
-        notifications: queue.Queue,
+        notifications: queue.Queue[uproot.source.chunk.Chunk],
     ) -> list[uproot.source.chunk.Chunk]:
         if len(ranges) == 0:
             # nothing to request (and a Range header needs at least one range)
@@ -698,11 +733,16 @@ class HTTPSource(uproot.source.chunk.Source):
             self._num_requested_bytes += sum(stop - start for start, stop in ranges)
             chunks = []
 
-            def set_futures_and_results(ranges):
+            def set_futures_and_results(
+                batch: list[tuple[int, int]],
+            ) -> tuple[
+                dict[tuple[int, int], uproot.source.futures.ResourceFuture],
+                dict[tuple[int, int], Any],
+            ]:
                 futures = {}
-                results = {}
+                results: dict[tuple[int, int], Any] = {}
 
-                for start, stop in ranges:
+                for start, stop in batch:
                     partfuture = self.ResourceClass.partfuture(results, start, stop)
                     futures[start, stop] = partfuture
                     results[start, stop] = None
@@ -714,7 +754,9 @@ class HTTPSource(uproot.source.chunk.Source):
 
                 return futures, results
 
-            def submit_batch(batch, range_header):
+            def submit_batch(
+                batch: list[tuple[int, int]], range_header: dict[str, str]
+            ) -> None:
                 futures, results = set_futures_and_results(batch)
                 self._executor.submit(
                     self.ResourceClass.multifuture(
@@ -745,7 +787,12 @@ class HTTPSource(uproot.source.chunk.Source):
             return self._fallback.chunks(ranges, notifications)
 
     @property
-    def executor(self):
+    def executor(
+        self,
+    ) -> (
+        uproot.source.futures.ResourceThreadPoolExecutor
+        | uproot.source.futures.ResourceTrivialExecutor
+    ):
         """
         The :doc:`uproot.source.futures.ResourceThreadPoolExecutor` that
         manages this source's single background thread.
@@ -756,16 +803,21 @@ class HTTPSource(uproot.source.chunk.Source):
     def closed(self) -> bool:
         return self._executor.closed
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self._executor.__exit__(exception_type, exception_value, traceback)
         if self._fallback is not None:
             self._fallback.__exit__(exception_type, exception_value, traceback)
 
     @property
-    def timeout(self):
+    def timeout(self) -> float | None:
         """
         The timeout in seconds or None.
         """
@@ -780,21 +832,21 @@ class HTTPSource(uproot.source.chunk.Source):
         return self._num_bytes
 
     @property
-    def parsed_url(self):
+    def parsed_url(self) -> urllib.parse.ParseResult:
         """
         A ``urllib.parse.ParseResult`` version of the ``file_path``.
         """
         return self._parsed_url
 
     @property
-    def auth_headers(self):
+    def auth_headers(self) -> dict[str, str]:
         """
         Dict containing auth headers, if any
         """
         return self._auth_headers
 
     @property
-    def fallback(self):
+    def fallback(self) -> MultithreadedHTTPSource | None:
         """
         If None, the source has not encountered an unsuccessful multipart GET
         and no fallback is needed yet.
@@ -804,7 +856,7 @@ class HTTPSource(uproot.source.chunk.Source):
         """
         return self._fallback
 
-    def _set_fallback(self):
+    def _set_fallback(self) -> None:
         with self._fallback_lock:
             if self._fallback is None:
                 self._fallback = MultithreadedHTTPSource(
@@ -824,16 +876,16 @@ class MultithreadedHTTPSource(uproot.source.chunk.MultithreadedSource):
 
     ResourceClass = HTTPResource
 
-    def __init__(self, file_path, **options):
+    def __init__(self, file_path: str, **options: Any) -> None:
         self._num_requests = 0
         self._num_requested_chunks = 0
         self._num_requested_bytes = 0
-        self._use_threads = options["use_threads"]
-        self._num_workers = options["num_workers"]
+        self._use_threads: bool = options["use_threads"]
+        self._num_workers: int = options["num_workers"]
 
         self._file_path = file_path
-        self._num_bytes = None
-        self._timeout = options.get("timeout")
+        self._num_bytes: int | None = None
+        self._timeout: float | None = options.get("timeout")
 
         # Parse the URL here, so that we can expose these fields
         self._parsed_url = urlparse(file_path)
@@ -841,18 +893,21 @@ class MultithreadedHTTPSource(uproot.source.chunk.MultithreadedSource):
 
         self._open()
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         state = dict(self.__dict__)
         state.pop("_executor")
         return state
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__ = state
         self._open()
 
-    def _open(self):
+    def _open(self) -> None:
         if self._use_threads:
-            self._executor = uproot.source.futures.ResourceThreadPoolExecutor(
+            self._executor: (
+                uproot.source.futures.ResourceThreadPoolExecutor
+                | uproot.source.futures.ResourceTrivialExecutor
+            ) = uproot.source.futures.ResourceThreadPoolExecutor(
                 [
                     HTTPResource(self._file_path, self._timeout)
                     for _ in range(self._num_workers)
@@ -864,7 +919,7 @@ class MultithreadedHTTPSource(uproot.source.chunk.MultithreadedSource):
             )
 
     @property
-    def timeout(self):
+    def timeout(self) -> float | None:
         """
         The timeout in seconds or None.
         """
@@ -879,14 +934,14 @@ class MultithreadedHTTPSource(uproot.source.chunk.MultithreadedSource):
         return self._num_bytes
 
     @property
-    def parsed_url(self):
+    def parsed_url(self) -> urllib.parse.ParseResult:
         """
         A ``urllib.parse.ParseResult`` version of the ``file_path``.
         """
         return self._parsed_url
 
     @property
-    def auth_headers(self):
+    def auth_headers(self) -> dict[str, str]:
         """
         Dict containing auth headers, if any
         """

@@ -23,12 +23,21 @@ __lazy_modules__ = {
 import io
 import numbers
 import os
-from typing import IO
+from typing import IO, TYPE_CHECKING, Any, Self
 
 import fsspec
 from fsspec.implementations.cached import WholeFileCacheFileSystem
 
 import uproot._util
+
+if TYPE_CHECKING:
+    from types import TracebackType
+
+    from uproot._typing import (
+        FsspecAbstractFileSystem,
+        PathLike,
+        WritableBinaryProtocol,
+    )
 
 
 class FileSink:
@@ -53,23 +62,26 @@ class FileSink:
 
     def __init__(
         self,
-        urlpath_or_file_like: str | IO,
+        urlpath_or_file_like: PathLike | IO[Any] | WritableBinaryProtocol,
         mode: str = "update",
-        **storage_options,
-    ):
+        **storage_options: Any,
+    ) -> None:
         if mode not in ("create", "recreate", "update"):
             raise ValueError(
                 f"mode must be 'create', 'recreate', or 'update', not {mode!r}"
             )
 
-        self._open_file = None
-        self._file = None
+        self._open_file: Any = None
+        self._file: Any = None
         self._closed = False
+        fs: Any = None
+        path: str = ""
 
         if uproot._util.is_file_like(
             urlpath_or_file_like, readable=False, writable=False, seekable=False
         ):
-            self._file = urlpath_or_file_like
+            file_obj: Any = urlpath_or_file_like
+            self._file = file_obj
 
             if not uproot._util.is_file_like(
                 self._file, readable=True, writable=True, seekable=True
@@ -105,6 +117,7 @@ class FileSink:
             if not self._truncate_opened_file() and not self.from_object:
                 # the filesystem can open the file for writing, but its file
                 # objects cannot truncate (XRootD's), so truncate it by path
+                assert self._file is not None
                 self._file.close()
                 self._file = None
                 fs.touch(path, truncate=True)
@@ -126,12 +139,12 @@ class FileSink:
         return True
 
     @staticmethod
-    def _make_parent_directories(fs, path: str) -> None:
+    def _make_parent_directories(fs: FsspecAbstractFileSystem, path: str) -> None:
         parent_directory = fs.sep.join(path.split(fs.sep)[:-1])
         fs.mkdirs(parent_directory, exist_ok=True)
 
     @classmethod
-    def _create_file(cls, fs, path: str) -> bool:
+    def _create_file(cls, fs: FsspecAbstractFileSystem, path: str) -> bool:
         """
         Args:
             fs (fsspec.AbstractFileSystem): The filesystem of the file.
@@ -164,7 +177,7 @@ class FileSink:
         return False
 
     @classmethod
-    def _truncate_file(cls, fs, path: str) -> None:
+    def _truncate_file(cls, fs: FsspecAbstractFileSystem, path: str) -> None:
         """
         Args:
             fs (fsspec.AbstractFileSystem): The filesystem of the file.
@@ -189,7 +202,7 @@ class FileSink:
         """
         return self._open_file.path if self._open_file else None
 
-    def _ensure(self):
+    def _ensure(self) -> None:
         """
         Opens the file if it is not already open.
         Sets the file's position to the beginning.
@@ -198,16 +211,17 @@ class FileSink:
             raise OSError(f"file sink is closed{self.in_path}")
 
         if not self._file:
+            assert self._open_file is not None
             self._file = self._open_file.open()
 
         self._file.seek(0)
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         state = dict(self.__dict__)
         state.pop("_file")
         return state
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__ = state
         self._file = None
 
@@ -217,14 +231,16 @@ class FileSink:
         """
         if self._closed or not self._file:
             self._ensure()
-        return self._file.tell()
+        assert self._file is not None
+        return int(self._file.tell())
 
     def flush(self) -> None:
         """
         Calls the file or file-like object's ``flush`` method.
         """
         self._ensure()
-        return self._file.flush()
+        assert self._file is not None
+        self._file.flush()
 
     @property
     def closed(self) -> bool:
@@ -233,7 +249,7 @@ class FileSink:
         """
         return self._closed
 
-    def close(self):
+    def close(self) -> None:
         """
         Closes the file (calls ``close`` if it has such a method) and marks the
         sink as closed so that closure is permanent: subsequent reads or writes
@@ -244,17 +260,22 @@ class FileSink:
         self._file = None
         self._closed = True
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self.close()
 
     @property
     def in_path(self) -> str:
         return f"\n\nin path: {self.file_path}" if self.file_path is not None else ""
 
-    def write(self, location: int, serialization) -> int:
+    def write(self, location: int, serialization: Any) -> int:
         """
         Args:
             location (int): Position in the file to write.
@@ -264,22 +285,26 @@ class FileSink:
         object's ``seek`` and ``write`` methods.
         """
         self._ensure()
+        assert self._file is not None
         self._file.seek(location)
-        return self._file.write(serialization)
+        return int(self._file.write(serialization))
 
-    def set_file_length(self, length: int):
+    def set_file_length(self, length: int) -> None:
         """
         Sets the file's length to ``length``, truncating with zeros if necessary.
 
         Calls ``seek``, ``tell``, and possibly ``write``.
         """
         self._ensure()
+        assert self._file is not None
         self._file.seek(0, os.SEEK_END)
         missing = length - self._file.tell()
         if missing > 0:
             self._file.write(b"\x00" * missing)
 
-    def read(self, location: int, num_bytes: int, insist: bool = True) -> bytes:
+    def read(
+        self, location: int, num_bytes: int, insist: int | numbers.Integral = True
+    ) -> bytes:
         """
         Args:
             location (int): Position in the file to read.
@@ -293,14 +318,18 @@ class FileSink:
         used to ensure that the output has the requested length.
         """
         self._ensure()
+        assert self._file is not None
         self._file.seek(location)
-        out = self._file.read(num_bytes)
-        if insist is True:
+        out: bytes = self._file.read(num_bytes)
+        insist_value: Any = insist
+        if insist_value is True:
             if len(out) != num_bytes:
                 raise OSError(
                     f"could not read {num_bytes} bytes from the file at position {location}{self.in_path}"
                 )
-        elif isinstance(insist, numbers.Integral) and len(out) < insist:
+        elif isinstance(insist_value, numbers.Integral) and len(out) < int(
+            insist_value
+        ):
             raise OSError(
                 f"could not read {insist} bytes from the file at position {location}{self.in_path}"
             )

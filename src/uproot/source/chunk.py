@@ -17,10 +17,20 @@ __lazy_modules__ = {"numbers", "queue"}
 import dataclasses
 import numbers
 import queue
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy
 
 import uproot
+
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping
+    from types import TracebackType
+
+    import numpy.typing as npt
+
+    import uproot.source.cursor
+    import uproot.source.futures
 
 
 class Resource:
@@ -33,11 +43,11 @@ class Resource:
     :doc:`uproot.source.futures.ResourceFuture`.
     """
 
-    def __init__(self):
-        self._file_path = None
+    def __init__(self) -> None:
+        self._file_path: str | None = None
 
     @property
-    def file_path(self) -> str:
+    def file_path(self) -> str | None:
         """
         A path to the file (or URL).
         """
@@ -67,15 +77,15 @@ class Source:
     the file.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._num_requested_bytes = 0
         self._num_requests = 0
         self._num_requested_chunks = 0
-        self._file_path = None
-        self._num_bytes = None
-        self._executor = None
+        self._file_path: str = ""
+        self._num_bytes: int | None = None
+        self._executor: Any = None
 
-    def chunk(self, start: int, stop: int) -> Chunk:
+    def chunk(self, start: int, stop: int) -> Chunk:  # type: ignore[empty-body]
         """
         Args:
             start (int): Seek position of the first byte to include.
@@ -86,9 +96,9 @@ class Source:
         :doc:`uproot.source.chunk.Chunk`.
         """
 
-    def chunks(
-        self, ranges: list[tuple[int, int]], notifications: queue.Queue
-    ) -> list[Chunk]:
+    def chunks(  # type: ignore[empty-body]
+        self, ranges: list[tuple[int, int]], notifications: queue.Queue[Chunk]
+    ) -> list[Chunk]:  # pyrefly: ignore[bad-return]
         """
         Args:
             ranges (list of (int, int) 2-tuples): Intervals to fetch
@@ -125,7 +135,7 @@ class Source:
         return self._file_path
 
     @property
-    def num_bytes(self) -> int:
+    def num_bytes(self) -> int | None:
         """
         The number of bytes in the file.
         """
@@ -161,7 +171,18 @@ class Source:
             self._num_requested_chunks,
         )
 
-    def close(self):
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        pass
+
+    def close(self) -> None:
         """
         Manually closes the file(s) and stops any running threads.
         """
@@ -176,7 +197,7 @@ class Source:
         if self._executor is None:
             return True
 
-        return self._executor.closed
+        return bool(self._executor.closed)
 
 
 class MultithreadedSource(Source):
@@ -185,7 +206,9 @@ class MultithreadedSource(Source):
     :doc:`uproot.source.futures.ResourceThreadPoolExecutor`.
     """
 
-    def __repr__(self):
+    ResourceClass: type[Any]
+
+    def __repr__(self) -> str:
         path = repr(self._file_path)
         if len(self._file_path) > 10:
             path = repr("..." + self._file_path[-10:])
@@ -202,7 +225,7 @@ class MultithreadedSource(Source):
         return chunk
 
     def chunks(
-        self, ranges: list[tuple[int, int]], notifications: queue.Queue
+        self, ranges: list[tuple[int, int]], notifications: queue.Queue[Chunk]
     ) -> list[Chunk]:
         self._num_requests += 1
         self._num_requested_chunks += len(ranges)
@@ -218,11 +241,16 @@ class MultithreadedSource(Source):
         return chunks
 
     @property
-    def executor(self):
+    def executor(
+        self,
+    ) -> (
+        uproot.source.futures.ResourceThreadPoolExecutor
+        | uproot.source.futures.ResourceTrivialExecutor
+    ):
         """
         The :doc:`uproot.source.futures.ResourceThreadPoolExecutor`
         """
-        return self._executor
+        return self._executor  # type: ignore[no-any-return]
 
     @property
     def num_workers(self) -> int:
@@ -230,7 +258,7 @@ class MultithreadedSource(Source):
         The number of :doc:`uproot.source.futures.ResourceWorker` threads in
         the :doc:`uproot.source.futures.ResourceThreadPoolExecutor`.
         """
-        return self._executor.num_workers
+        return int(self._executor.num_workers)
 
     @property
     def closed(self) -> bool:
@@ -239,13 +267,18 @@ class MultithreadedSource(Source):
         has started shutting down; the file handles are closed by the time
         that shutdown returns.
         """
-        return self._executor.closed
+        return bool(self._executor.closed)
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         self._executor.__enter__()
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self._executor.__exit__(exception_type, exception_value, traceback)
 
 
@@ -277,10 +310,15 @@ class Chunk:
       :doc:`uproot.source.chunk.Chunk`.
     """
 
-    _dtype = numpy.dtype(numpy.uint8)
+    _dtype: numpy.dtype[numpy.uint8] = numpy.dtype(numpy.uint8)
 
     @classmethod
-    def wrap(cls, source: Source, data: numpy.ndarray | bytes, start: int = 0):
+    def wrap(
+        cls,
+        source: Source,
+        data: npt.NDArray[Any] | bytes,
+        start: int = 0,
+    ) -> Chunk:
         """
         Args:
             source (:doc:`uproot.source.chunk.Source`): Source to attach to
@@ -296,16 +334,21 @@ class Chunk:
         return Chunk(source, start, start + len(data), future)
 
     def __init__(
-        self, source: Source, start: int, stop: int, future, is_memmap: bool = False
-    ):
+        self,
+        source: Source,
+        start: int,
+        stop: int,
+        future: Any,
+        is_memmap: bool = False,
+    ) -> None:
         self._source = source
         self._start = start
         self._stop = stop
-        self._future = future
-        self._raw_data = None
+        self._future: Any = future
+        self._raw_data: npt.NDArray[numpy.uint8] | None = None
         self._is_memmap = is_memmap
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<Chunk {self._start}-{self._stop}>"
 
     @property
@@ -331,7 +374,7 @@ class Chunk:
         return self._stop
 
     @property
-    def future(self):
+    def future(self) -> Any:
         """
         Handle to the synchronous or asynchronous data. A chunk is "filled"
         when the ``future`` completes.
@@ -347,7 +390,7 @@ class Chunk:
         """
         return self._is_memmap
 
-    def detach_memmap(self):
+    def detach_memmap(self) -> Chunk:
         """
         Returns a Chunk (possibly this one) that is not tied to live memmap data.
         Such a Chunk can be accessed after the file is closed without segfaults.
@@ -368,7 +411,12 @@ class Chunk:
         else:
             return self
 
-    def __contains__(self, range: tuple[int, int]):
+    def __contains__(
+        self,
+        range: tuple[
+            int | uproot.source.cursor.Cursor, int | uproot.source.cursor.Cursor
+        ],
+    ) -> bool:
         start, stop = range
         if isinstance(start, uproot.source.cursor.Cursor):
             start = start.index
@@ -376,7 +424,7 @@ class Chunk:
             stop = stop.index
         return self._start <= start and stop <= self._stop
 
-    def wait(self, insist: bool = True):
+    def wait(self, insist: int | numbers.Integral = True) -> None:
         """
         Args:
             insist (bool or int): If True, raise an OSError if ``raw_data`` does
@@ -393,12 +441,13 @@ class Chunk:
 
         # validate on every call, not just the first: the data may have been
         # loaded by a call with a weaker ``insist`` than this one
-        if insist is True:
+        insist_value: Any = insist
+        if insist_value is True:
             requirement = len(self._raw_data) == self._stop - self._start
-        elif insist is False:
+        elif insist_value is False:
             requirement = True
-        elif isinstance(insist, numbers.Integral):
-            requirement = len(self._raw_data) >= insist - self._start
+        elif isinstance(insist_value, numbers.Integral):
+            requirement = len(self._raw_data) >= int(insist_value) - self._start
         else:
             raise TypeError(f"""insist must be a bool or an int, not {insist!r}
 for file path {self._source.file_path}""")
@@ -409,7 +458,7 @@ received {len(self._raw_data)} bytes from {type(self._source).__name__}
 for file path {self._source.file_path}""")
 
     @property
-    def raw_data(self) -> numpy.ndarray | bytes:
+    def raw_data(self) -> npt.NDArray[numpy.uint8]:
         """
         Data from the Source as a ``numpy.ndarray`` of ``numpy.uint8``.
 
@@ -418,11 +467,16 @@ for file path {self._source.file_path}""")
         already.
         """
         self.wait()
+        assert self._raw_data is not None
         return self._raw_data
 
     def get(
-        self, start: int, stop: int, cursor: uproot.source.cursor.Cursor, context: dict
-    ) -> numpy.ndarray:
+        self,
+        start: int,
+        stop: int,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> npt.NDArray[numpy.uint8]:
         """
         Args:
             start (int): Seek position of the first byte to include.
@@ -451,6 +505,7 @@ for file path {self._source.file_path}""")
             # the data or raises) if the data aren't already loaded and long enough
             if self._raw_data is None or len(self._raw_data) < local_stop:
                 self.wait(insist=stop)
+            assert self._raw_data is not None
             return self._raw_data[local_start:local_stop]
 
         else:
@@ -464,8 +519,11 @@ outside expected range {self._start}:{self._stop} for this Chunk""",
             )
 
     def remainder(
-        self, start: int, cursor: uproot.source.cursor.Cursor, context: dict
-    ) -> numpy.ndarray:
+        self,
+        start: int,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> npt.NDArray[numpy.uint8]:
         """
         Args:
             start (int): Seek position of the first byte to include.
@@ -489,6 +547,7 @@ outside expected range {self._start}:{self._stop} for this Chunk""",
 
         if self._start <= start:
             local_start = start - self._start
+            assert self._raw_data is not None
             return self._raw_data[local_start:]
 
         else:
@@ -502,7 +561,9 @@ outside expected range {self._start}:{self._stop} for this Chunk""",
             )
 
 
-def notifier(chunk: Chunk, notifications: queue.Queue):
+def notifier(
+    chunk: Chunk, notifications: queue.Queue[Chunk]
+) -> uproot.source.futures.NotifyCallback:
     """
     Returns a function that puts the chunk on the notifications queue when called.
     The function has a 'future' argument to be compatible with the `concurrent.futures.Future.add_done_callback` method.
@@ -512,7 +573,7 @@ def notifier(chunk: Chunk, notifications: queue.Queue):
         notifications (``queue.Queue``): The notifications queue.
     """
 
-    def notify(future=None):
+    def notify(future: Any = None) -> None:
         notifications.put(chunk)
 
     return notify

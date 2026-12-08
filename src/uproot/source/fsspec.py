@@ -18,6 +18,7 @@ import concurrent.futures
 import contextlib
 import queue
 import re
+from typing import TYPE_CHECKING, Any, Self
 
 import fsspec
 import fsspec.asyn
@@ -27,6 +28,10 @@ import uproot
 import uproot.source.chunk
 import uproot.source.futures
 from uproot.source.coalesce import CoalesceConfig, coalesce_requests
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import TracebackType
 
 # Patterns for known problematic servers
 _PATTERN_WEBDAV = re.compile(r"https?://.+/remote\.php/dav/public-files/.+")
@@ -61,8 +66,11 @@ class FSSpecSource(uproot.source.chunk.Source):
     """
 
     def __init__(
-        self, file_path: str, coalesce_config: CoalesceConfig | None = None, **options
-    ):
+        self,
+        file_path: str,
+        coalesce_config: CoalesceConfig | None = None,
+        **options: Any,
+    ) -> None:
         super().__init__()
         self._coalesce_config = coalesce_config
 
@@ -72,35 +80,40 @@ class FSSpecSource(uproot.source.chunk.Source):
         self._file_path_orig = file_path
         self._open()
 
-    def _open(self):
-        self._executor = FSSpecLoopExecutor()
+    def _open(self) -> None:
+        self._executor: FSSpecLoopExecutor = FSSpecLoopExecutor()
         self._open_file = fsspec.open(self._file_path_orig, **self._fsspec_options)
         self._fs = self._open_file.fs
         self._file_path = self._open_file.path
-        self._async_impl = self._fs.async_impl
+        self._async_impl: bool = bool(self._fs.async_impl)
         self._closed = False
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         path = repr(self._file_path)
         if len(self._file_path) > 10:
             path = repr("..." + self._file_path[-10:])
         return f"<{type(self).__name__} {path} at 0x{id(self):012x}>"
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         state = dict(self.__dict__)
         state.pop("_executor")
         state.pop("_open_file")
         state.pop("_fs")
         return state
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__ = state
         self._open()
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self._executor.shutdown()
         if not self._closed:
             self._open_file.__exit__(exception_type, exception_value, traceback)
@@ -139,7 +152,7 @@ class FSSpecSource(uproot.source.chunk.Source):
     def chunks(
         self,
         ranges: list[tuple[int, int]],
-        notifications: queue.Queue,
+        notifications: queue.Queue[uproot.source.chunk.Chunk],
         coalesce_config: CoalesceConfig | None = None,
     ) -> list[uproot.source.chunk.Chunk]:
         """
@@ -178,12 +191,14 @@ class FSSpecSource(uproot.source.chunk.Source):
         self._num_requested_chunks += len(ranges)
         self._num_requested_bytes += sum(stop - start for start, stop in ranges)
 
-        async def async_wrapper_thread(blocking_func, *args, **kwargs):
+        async def async_wrapper_thread(
+            blocking_func: Callable[..., Any], *args: Any, **kwargs: Any
+        ) -> Any:
             if not callable(blocking_func):
                 raise TypeError("blocking_func must be callable")
             return await asyncio.to_thread(blocking_func, *args, **kwargs)
 
-        def submit(request_ranges: list[tuple[int, int]]):
+        def submit(request_ranges: list[tuple[int, int]]) -> Any:
             paths = [self._file_path] * len(request_ranges)
             starts = [start for start, _ in request_ranges]
             ends = [stop for _, stop in request_ranges]
@@ -225,7 +240,7 @@ class FSSpecSource(uproot.source.chunk.Source):
         """
         The number of bytes in the file.
         """
-        return self._fs.size(self._file_path)
+        return int(self._fs.size(self._file_path))
 
     # We need this because user may use other executors not defined in `uproot.source` (such as `concurrent.futures`)
     # that do not have this interface. If not defined it defaults to calling this property on the source's executor
@@ -241,9 +256,12 @@ class FSSpecSource(uproot.source.chunk.Source):
 class FSSpecLoopExecutor(uproot.source.futures.Executor):
     @property
     def loop(self) -> asyncio.AbstractEventLoop:
-        return fsspec.asyn.get_loop()
+        event_loop: asyncio.AbstractEventLoop = fsspec.asyn.get_loop()
+        return event_loop
 
-    def submit(self, coroutine) -> concurrent.futures.Future:
+    def submit(
+        self, coroutine: Any, /, *args: Any, **kwargs: Any
+    ) -> concurrent.futures.Future[Any]:
         if not asyncio.iscoroutine(coroutine):
             raise TypeError("loop executor can only submit coroutines")
         return asyncio.run_coroutine_threadsafe(coroutine, self.loop)

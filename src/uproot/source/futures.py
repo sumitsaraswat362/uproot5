@@ -28,21 +28,30 @@ import os
 import queue
 import threading
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from types import TracebackType
+
+
+class NotifyCallback(Protocol):
+    def __call__(self, future: Any = ..., /) -> Any: ...
 
 
 class Executor(ABC):
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<{self.__class__.__name__} at 0x{id(self):012x}>"
 
     @abstractmethod
-    def submit(self, task, /, *args, **kwargs):
+    def submit(self, task: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
         """
         Submit a task to be run in the background and return a Future object
         representing that task.
         """
         raise NotImplementedError
 
-    def shutdown(self, wait: bool = True):
+    def shutdown(self, wait: bool = True) -> None:
         """
         Stop the executor and free its resources.
         """
@@ -66,16 +75,18 @@ class TrivialFuture:
     object, but it is already complete at the time when it is constructed.
     """
 
-    def __init__(self, result):
+    def __init__(self, result: Any) -> None:
         self._result = result
 
-    def add_done_callback(self, callback, *, context=None):
+    def add_done_callback(
+        self, callback: Callable[[TrivialFuture], Any], *, context: Any = None
+    ) -> None:
         """
         The callback is called immediately.
         """
         callback(self)
 
-    def result(self, timeout=None):
+    def result(self, timeout: float | None = None) -> Any:
         """
         The result of this (Trivial)Future.
         """
@@ -90,7 +101,9 @@ class TrivialExecutor(Executor):
     ``task`` synchronously.
     """
 
-    def submit(self, task, /, *args, **kwargs):
+    def submit(
+        self, task: Callable[..., Any], /, *args: Any, **kwargs: Any
+    ) -> TrivialFuture:
         """
         Immediately runs ``task(*args, **kwargs)``.
         """
@@ -113,15 +126,20 @@ class Future:
     The :doc:`uproot.source.futures.ResourceFuture` extends this class.
     """
 
-    def __init__(self, task, args, kwargs=None):
-        self._task = task
-        self._args = args
-        self._kwargs = {} if kwargs is None else kwargs
+    def __init__(
+        self,
+        task: Callable[..., Any],
+        args: tuple[Any, ...] | None,
+        kwargs: dict[str, Any] | None = None,
+    ) -> None:
+        self._task: Callable[..., Any] | None = task
+        self._args: tuple[Any, ...] | None = args
+        self._kwargs: dict[str, Any] = {} if kwargs is None else kwargs
         self._finished = threading.Event()
-        self._result = None
-        self._excinfo = None
+        self._result: Any = None
+        self._excinfo: Exception | None = None
 
-    def result(self, timeout=None):
+    def result(self, timeout: float | None = None) -> Any:
         """
         Waits until the task completes (with a ``timeout``) and returns its
         result.
@@ -136,10 +154,11 @@ class Future:
         else:
             raise self._excinfo
 
-    def _run(self):
+    def _run(self) -> None:
         try:
             if self._task is None:
                 raise RuntimeError("cannot run Future twice")
+            assert self._args is not None
             self._result = self._task(*self._args, **self._kwargs)
         except Exception as err:
             self._excinfo = err
@@ -161,13 +180,13 @@ class Worker(threading.Thread):
     :doc:`uproot.source.futures.ThreadPoolExecutor`.
     """
 
-    def __init__(self, work_queue: queue.Queue):
+    def __init__(self, work_queue: queue.Queue[Any]) -> None:
         super().__init__()
         self.daemon = True
         self._work_queue = work_queue
 
     @property
-    def work_queue(self) -> queue.Queue:
+    def work_queue(self) -> queue.Queue[Any]:
         """
         The worker calls ``get`` on this queue for tasks in the form of
         :doc:`uproot.source.futures.Future` objects and runs them. If it ever
@@ -175,7 +194,7 @@ class Worker(threading.Thread):
         """
         return self._work_queue
 
-    def run(self):
+    def run(self) -> None:
         """
         Listens to the :ref:`uproot.source.futures.Worker.work_queue` and
         executes each :doc:`uproot.source.futures.Future` it receives until it
@@ -205,19 +224,19 @@ class ThreadPoolExecutor(Executor):
     class.
     """
 
-    def __init__(self, max_workers: int | None = None):
-        self._max_workers = max_workers or os.cpu_count()
+    def __init__(self, max_workers: int | None = None) -> None:
+        self._max_workers = max_workers or os.cpu_count() or 1
         self._closed = False
         self._shutdown_lock = threading.Lock()
 
-        self._work_queue = queue.Queue()
-        self._workers = []
+        self._work_queue: queue.Queue[Any] = queue.Queue()
+        self._workers: list[Worker] = []
         for _ in range(self._max_workers):
             self._workers.append(Worker(self._work_queue))
         for worker in self._workers:
             worker.start()
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<{self.__class__.__name__} ({len(self._workers)} workers) at 0x{id(self):012x}>"
 
     @property
@@ -241,7 +260,7 @@ class ThreadPoolExecutor(Executor):
         """
         return self._workers
 
-    def submit(self, task, /, *args, **kwargs):
+    def submit(self, task: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future:
         """
         Pass the ``task``, ``args``, and ``kwargs`` onto the workers'
         :ref:`uproot.source.futures.Worker.work_queue` as a
@@ -263,7 +282,7 @@ class ThreadPoolExecutor(Executor):
         """
         return self._closed
 
-    def shutdown(self, wait: bool = True):
+    def shutdown(self, wait: bool = True) -> None:
         """
         Stop every :doc:`uproot.source.futures.Worker` by putting one None per
         worker on the :ref:`uproot.source.futures.Worker.work_queue` and
@@ -293,25 +312,26 @@ class ResourceFuture(Future):
     :doc:`uproot.source.futures.ResourceWorker` that runs it.
     """
 
-    def __init__(self, task):
+    def __init__(self, task: Callable[[Any], Any]) -> None:
         super().__init__(task, None)
-        self._notify = None
+        self._notify: NotifyCallback | Callable[[], Any] | None = None
 
-    def _set_notify(self, notify):
+    def _set_notify(self, notify: NotifyCallback | Callable[[], Any]) -> None:
         """
         Set the ``notify`` function that is called when this task is complete.
         """
         self._notify = notify
 
-    def _set_excinfo(self, excinfo):
+    def _set_excinfo(self, excinfo: Exception) -> None:
         if not self._finished.is_set():
             self._excinfo = excinfo
             self._finished.set()
             if self._notify is not None:
                 self._notify()
 
-    def _run(self, resource):
+    def _run(self, resource: Any = None) -> None:
         try:
+            assert self._task is not None
             self._result = self._task(resource)
         except Exception as err:
             self._excinfo = err
@@ -336,18 +356,18 @@ class ResourceWorker(Worker):
     executes.
     """
 
-    def __init__(self, work_queue: queue.Queue, resource):
+    def __init__(self, work_queue: queue.Queue[Any], resource: Any) -> None:
         super().__init__(work_queue)
         self._resource = resource
 
     @property
-    def resource(self):
+    def resource(self) -> Any:
         """
         The :doc:`uproot.source.chunk.Resource` that is bound to this worker.
         """
         return self._resource
 
-    def run(self):
+    def run(self) -> None:
         """
         Listens to the :ref:`uproot.source.futures.ResourceWorker.work_queue`
         and executes each :doc:`uproot.source.futures.ResourceFuture` it
@@ -374,7 +394,9 @@ class ResourceThreadPoolExecutor(ThreadPoolExecutor):
     to resources, such as file handles.
     """
 
-    def __init__(self, resources):
+    _workers: list[ResourceWorker]  # type: ignore[assignment]
+
+    def __init__(self, resources: Sequence[Any]) -> None:
         self._closed = False
         self._shutdown_lock = threading.Lock()
 
@@ -388,7 +410,7 @@ class ResourceThreadPoolExecutor(ThreadPoolExecutor):
         for worker in self._workers:
             worker.start()
 
-    def submit(self, future: ResourceFuture) -> ResourceFuture:
+    def submit(self, future: ResourceFuture) -> ResourceFuture:  # type: ignore[override]
         """
         Pass the ``task`` onto the workers'
         :ref:`uproot.source.futures.ResourceWorker.work_queue` as a
@@ -405,7 +427,7 @@ class ResourceThreadPoolExecutor(ThreadPoolExecutor):
             self._work_queue.put(future)
         return future
 
-    def close(self):
+    def close(self) -> None:
         """
         Stops all :doc:`uproot.source.futures.ResourceWorker` threads and frees
         their :ref:`uproot.source.futures.ResourceWorker.resource`.
@@ -422,11 +444,16 @@ class ResourceThreadPoolExecutor(ThreadPoolExecutor):
         """
         return self._closed
 
-    def __enter__(self):
+    def __enter__(self) -> None:
         for worker in self._workers:
             worker.resource.__enter__()
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self.shutdown()
         for worker in self._workers:
             worker.resource.__exit__(exception_type, exception_value, traceback)
@@ -445,11 +472,11 @@ class ResourceTrivialExecutor(TrivialExecutor):
     to a resource, such as a file handle.
     """
 
-    def __init__(self, resource):
+    def __init__(self, resource: Any) -> None:
         self._resource = resource
         self._closed = False
 
-    def submit(self, future: ResourceFuture) -> ResourceFuture:
+    def submit(self, future: ResourceFuture) -> ResourceFuture:  # type: ignore[override]
         """
         Pass the ``task`` as a
         :doc:`uproot.source.futures.ResourceFuture` so that it will be
@@ -461,7 +488,7 @@ class ResourceTrivialExecutor(TrivialExecutor):
         future._run(self._resource)
         return future
 
-    def close(self):
+    def close(self) -> None:
         """
         Stops the :doc:`uproot.source.futures.ResourceTrivialExecutor`
         """
@@ -482,10 +509,15 @@ class ResourceTrivialExecutor(TrivialExecutor):
         """
         return self._closed
 
-    def __enter__(self):
+    def __enter__(self) -> None:
         self._resource.__enter__()
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self.shutdown()
         self._resource.__exit__(exception_type, exception_value, traceback)
         self._closed = True

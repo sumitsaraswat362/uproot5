@@ -45,7 +45,7 @@ from collections.abc import (
 from typing import IO, TYPE_CHECKING, Any, TypeVar, cast, overload
 
 import awkward  # type: ignore[import-untyped]
-import fsspec  # type: ignore[import-untyped]
+import fsspec
 import numpy
 import packaging.version
 

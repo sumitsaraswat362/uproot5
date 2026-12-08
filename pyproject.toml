@@ -163,6 +163,8 @@ module = [
   "cppyy",
   "cupy.*",
   "deflate.*",
+  "fsspec",
+  "fsspec.*",
   "graphed_executors",
   "graphed_executors.*",
   "isal.*",
@@ -172,6 +174,7 @@ module = [
   "nvidia.*",
   "pandas",
   "pandas.*",
+  "requests",
   "s3fs.*",
   "scipy.*",
   "zstandard.*"
@@ -191,8 +194,6 @@ module = [
   "uproot.models.*",
   "uproot.pyroot",
   "uproot.reading",
-  "uproot.sink.*",
-  "uproot.source.*",
   "uproot.writing.*"
 ]
 
@@ -218,6 +219,8 @@ ignore-missing-imports = [
   "numba.*",
   "nvidia",
   "nvidia.*",
+  "requests",
+  "requests.*",
   "s3fs.*",
   "zstandard.*"
 ]

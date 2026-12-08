@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     import boost_histogram as bh
     import dask.array as da
     import dask_awkward.lib.core as dak_core
-    import fsspec  # type: ignore[import-untyped]
+    import fsspec
     import hist
     import numpy
     import numpy.typing as npt
