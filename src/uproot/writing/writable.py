@@ -53,7 +53,7 @@ from collections.abc import (
     MutableMapping,
 )
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, cast
+from typing import IO, TYPE_CHECKING, Any, Self, cast
 
 import awkward
 import numpy
@@ -74,7 +74,6 @@ from uproot._util import no_filter, no_rename
 
 if TYPE_CHECKING:
     import types
-    from typing import Self
     from uuid import UUID
 
     import numpy.typing as npt
