@@ -723,8 +723,7 @@ def check_step_size(step_size: int | str) -> None:
         f"string with units (such as '100 MB'), not {step_size!r}"
     )
     if isint(step_size):
-        assert isinstance(step_size, int)
-        if step_size < 1:
+        if cast(int, step_size) < 1:
             raise ValueError(message)
     elif memory_size(step_size, message) <= 0:
         raise ValueError(message)

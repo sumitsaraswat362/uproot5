@@ -4065,6 +4065,8 @@ class WritableNTuple:
             if "." in field_name:
                 parts = field_name.split(".")
                 actual_field_name = parts[-1]
+                fr: Any = None
+                parent_field_id = 0
                 if len(parts) == 2:
                     # single-level ("parent.field"): match the immediate parent
                     # by bare name, at any nesting depth (backward compat) --
@@ -4121,8 +4123,7 @@ class WritableNTuple:
                         current_parent_id = found[0]
                         parent_field_id = found[0]
                         fr = found[1]
-                assert found is not None
-                fr = found[1]
+                assert fr is not None
                 if fr.type_name != "":
                     raise ValueError(
                         f"Field {'.'.join(parts[:-1])!r} has type {fr.type_name!r} and cannot be extended. "
