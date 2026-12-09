@@ -18,9 +18,9 @@ import glob
 import math
 import socket
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Executor
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, Self, TypeVar, cast
 
 import awkward
 import numpy
@@ -47,27 +47,27 @@ if TYPE_CHECKING:
 
 
 def dask(
-    files,
+    files: Any,
     *,
-    filter_name=no_filter,
-    filter_typename=no_filter,
-    filter_branch=no_filter,
-    recursive=True,
-    full_paths=False,
-    step_size=unset,
-    steps_per_file=unset,
-    library="ak",
-    ak_add_doc=False,
-    custom_classes=None,
-    allow_missing=False,
-    open_files=True,
-    form_mapping=None,
-    allow_read_errors_with_report=False,
-    known_base_form=None,
-    decompression_executor=None,
-    interpretation_executor=None,
-    **options,
-):
+    filter_name: Any = no_filter,
+    filter_typename: Any = no_filter,
+    filter_branch: Any = no_filter,
+    recursive: bool = True,
+    full_paths: bool = False,
+    step_size: int | str | uproot._util._Unset = unset,
+    steps_per_file: int | uproot._util._Unset = unset,
+    library: str | uproot.interpretation.library.Library = "ak",
+    ak_add_doc: bool | dict[str, str] = False,
+    custom_classes: dict[str, Any] | None = None,
+    allow_missing: bool = False,
+    open_files: bool = True,
+    form_mapping: ImplementsFormMapping | None = None,
+    allow_read_errors_with_report: bool | tuple[type[BaseException], ...] = False,
+    known_base_form: Form | None = None,
+    decompression_executor: Executor | None = None,
+    interpretation_executor: Executor | None = None,
+    **options: Any,
+) -> Any:
     """
     Args:
         files: See below.
@@ -275,7 +275,7 @@ def dask(
             )
         else:
             # the open_files case uses step_size (only)
-            uproot._util.check_step_size(step_size)
+            uproot._util.check_step_size(cast("int | str", step_size))
     elif steps_per_file is not unset:
         # the not open_files case uses steps_per_file (only)
         # the open_files case converts steps_per_file into step_size
@@ -314,7 +314,7 @@ def dask(
                 step_size,
                 custom_classes,
                 allow_missing,
-                real_options,
+                dict(real_options),
                 interp_options,
                 steps_per_file,
                 decompression_executor,
@@ -330,7 +330,7 @@ def dask(
                 full_paths,
                 custom_classes,
                 allow_missing,
-                real_options,
+                dict(real_options),
                 interp_options,
                 steps_per_file,
                 decompression_executor,
@@ -348,7 +348,7 @@ def dask(
                 step_size,
                 custom_classes,
                 allow_missing,
-                real_options,
+                dict(real_options),
                 interp_options,
                 form_mapping,
                 steps_per_file,
@@ -366,7 +366,7 @@ def dask(
                 full_paths,
                 custom_classes,
                 allow_missing,
-                real_options,
+                dict(real_options),
                 interp_options,
                 form_mapping,
                 steps_per_file,
@@ -388,17 +388,17 @@ class _PackedArgCallable:
 
     def __init__(
         self,
-        func: Callable,
-        args=None,
-        kwargs=None,
+        func: Callable[..., Any],
+        args: Sequence[Any] | None = None,
+        kwargs: Mapping[str, Any] | None = None,
         packed: bool = False,
-    ):
+    ) -> None:
         self.func = func
         self.args = args
         self.kwargs = kwargs
         self.packed = packed
 
-    def __call__(self, packed_arg):
+    def __call__(self, packed_arg: Any) -> Any:
         if not self.packed:
             packed_arg = (packed_arg,)
         return self.func(
@@ -408,7 +408,7 @@ class _PackedArgCallable:
         )
 
 
-class _LazyInputsDict(Mapping):
+class _LazyInputsDict(Mapping[tuple[int], Any]):
     """Dictionary with lazy key value pairs
     Parameters
     ----------
@@ -416,39 +416,39 @@ class _LazyInputsDict(Mapping):
         The list of dicionary values.
     """
 
-    def __init__(self, inputs, **kwargs) -> None:
+    def __init__(self, inputs: Sequence[Any], **kwargs: Any) -> None:
         self.inputs = inputs
         self.kwargs = kwargs
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.inputs)
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[tuple[int]]:
         return (self[k] for k in self.keys())
 
-    def __getitem__(self, i):
+    def __getitem__(self, i: tuple[int]) -> Any:
         return self.inputs[i[0]]
 
-    def __contains__(self, k):
+    def __contains__(self, k: object) -> bool:
         if isinstance(k, tuple) and isinstance(k[0], int):
             return k[0] >= 0 and k[0] < len(self)
         return False
 
-    def keys(self):
+    def keys(self) -> Any:
         return ((i,) for i in range(len(self.inputs)))
 
 
 def _dask_array_from_map(
-    func,
-    *iterables,
-    chunks,
-    dtype,
-    inner_shape=(),
-    args=None,
-    label=None,
-    token=None,
-    **kwargs,
-):
+    func: Callable[..., Any],
+    *iterables: Iterable[Any],
+    chunks: Any,
+    dtype: Any,
+    inner_shape: tuple[int, ...] = (),
+    args: Sequence[Any] | None = None,
+    label: str | None = None,
+    token: str | None = None,
+    **kwargs: Any,
+) -> Any:
     dask = uproot.extras.dask()
     _dask_uses_tasks = hasattr(dask, "_task_spec")
 
@@ -463,10 +463,10 @@ def _dask_array_from_map(
                 f"All elements of `iterables` must be Iterable, got {type(iterable)}"
             )
         try:
-            lengths.add(len(iterable))  # type: ignore
+            lengths.add(len(iterable))  # type: ignore[arg-type]
         except (AttributeError, TypeError):
             iters[i] = list(iterable)
-            lengths.add(len(iters[i]))  # type: ignore
+            lengths.add(len(iters[i]))  # type: ignore[arg-type]
     if len(lengths) == 0:
         raise ValueError("`from_map` requires at least one Iterable input")
     elif len(lengths) > 1:
@@ -500,6 +500,7 @@ def _dask_array_from_map(
     name = f"{label}-{token}"
 
     # Define io_func
+    io_func: Any
     if packed or args or kwargs:
         io_func = _PackedArgCallable(
             func,
@@ -511,13 +512,13 @@ def _dask_array_from_map(
         io_func = func
 
     io_arg_map = dask.blockwise.BlockwiseDepDict(
-        mapping=_LazyInputsDict(inputs),  # type: ignore
+        mapping=_LazyInputsDict(inputs),
         produces_tasks=produces_tasks,
     )
 
     chunks = (*chunks, *((size,) for size in inner_shape))
     assert all(len(axis_chunks) == 1 for axis_chunks in chunks[1:])
-    blockwise_kwargs = {
+    blockwise_kwargs: dict[str, Any] = {
         "output": name,
         "output_indices": tuple(range(len(chunks))),
         "indices": [(io_arg_map, (0,))],
@@ -539,7 +540,7 @@ def _dask_array_from_map(
     return da.core.Array(hlg, name, chunks, dtype=dtype)
 
 
-def _coerce_field(col, target_dtype):
+def _coerce_field(col: Any, target_dtype: numpy.dtype[Any]) -> numpy.ndarray[Any, Any]:
     if target_dtype.base == numpy.dtype(object):
         if target_dtype.shape == () and col.ndim > 1:
             col_out = numpy.empty(len(col), dtype=object)
@@ -564,20 +565,22 @@ def _coerce_field(col, target_dtype):
             col_obj[numpy.ma.getmaskarray(col)] = None
             return col_obj
         elif col.dtype != object:
-            return col.astype(object)
+            return cast("numpy.ndarray[Any, Any]", col.astype(object))
         else:
-            return col
+            return cast("numpy.ndarray[Any, Any]", col)
     else:
         if target_dtype.shape and col.shape[1:] == target_dtype.shape:
             if col.dtype != target_dtype.base:
-                return col.astype(target_dtype.base)
-            return col
+                return cast("numpy.ndarray[Any, Any]", col.astype(target_dtype.base))
+            return cast("numpy.ndarray[Any, Any]", col)
         if col.dtype != target_dtype:
-            return col.astype(target_dtype)
-        return col
+            return cast("numpy.ndarray[Any, Any]", col.astype(target_dtype))
+        return cast("numpy.ndarray[Any, Any]", col)
 
 
-def _coerce_numpy_chunk(arr, expected_dtype):
+def _coerce_numpy_chunk(
+    arr: numpy.ndarray[Any, Any], expected_dtype: numpy.dtype[Any] | None
+) -> numpy.ndarray[Any, Any]:
     if expected_dtype is None:
         return arr
     if expected_dtype.names is not None:
@@ -593,12 +596,12 @@ def _coerce_numpy_chunk(arr, expected_dtype):
 class _UprootReadNumpy:
     def __init__(
         self,
-        ttrees,
-        key,
-        interp_options,
-        expected_dtype=None,
-        decompression_executor=None,
-        interpretation_executor=None,
+        ttrees: Sequence[Any],
+        key: str,
+        interp_options: Mapping[str, Any],
+        expected_dtype: numpy.dtype[Any] | None = None,
+        decompression_executor: Executor | None = None,
+        interpretation_executor: Executor | None = None,
     ) -> None:
         self.ttrees = ttrees
         self.key = key
@@ -607,7 +610,7 @@ class _UprootReadNumpy:
         self.decompression_executor = decompression_executor
         self.interpretation_executor = interpretation_executor
 
-    def __call__(self, i_start_stop):
+    def __call__(self, i_start_stop: tuple[int, int, int]) -> numpy.ndarray[Any, Any]:
         i, start, stop = i_start_stop
         arr = self.ttrees[i][self.key].array(
             entry_start=start,
@@ -620,7 +623,7 @@ class _UprootReadNumpy:
         return _coerce_numpy_chunk(arr, self.expected_dtype)
 
 
-def _branch_or_field_numpy_dtype(branch):
+def _branch_or_field_numpy_dtype(branch: Any) -> numpy.dtype[Any] | None:
     if isinstance(branch, HasFields):
         form, path = branch.to_akform()
         sizes = []
@@ -652,17 +655,17 @@ def _branch_or_field_numpy_dtype(branch):
                     form = form.contents[form.fields.index(p)]
                 else:
                     raise KeyError(f"field {p!r} not found in form {form!r}")
-        return _form_to_numpy_dtype(form, initial_sizes=sizes)
+        return _form_to_numpy_dtype(form, initial_sizes=tuple(sizes))
     elif isinstance(branch.interpretation, uproot.interpretation.grouped.AsGrouped):
         raise NotImplementedError(
             f"uproot.dask with library='np' cannot read the grouped TBranch "
             f"{branch.name!r}: select its sub-branches or use library='ak'"
         )
     else:
-        return branch.interpretation.numpy_dtype
+        return cast("numpy.dtype[Any] | None", branch.interpretation.numpy_dtype)
 
 
-def _check_numpy_dtype(branch, expected_dtype):
+def _check_numpy_dtype(branch: Any, expected_dtype: numpy.dtype[Any] | None) -> None:
     actual_dtype = _branch_or_field_numpy_dtype(branch)
     if actual_dtype != expected_dtype:
         if isinstance(branch, HasFields):
@@ -683,15 +686,15 @@ def _check_numpy_dtype(branch, expected_dtype):
 class _UprootOpenAndReadNumpy:
     def __init__(
         self,
-        custom_classes,
-        allow_missing,
-        real_options,
-        key,
-        interp_options,
-        expected_dtype,
-        decompression_executor=None,
-        interpretation_executor=None,
-    ):
+        custom_classes: dict[str, Any] | None,
+        allow_missing: bool,
+        real_options: Mapping[str, Any],
+        key: str,
+        interp_options: Mapping[str, Any],
+        expected_dtype: numpy.dtype[Any] | None,
+        decompression_executor: Executor | None = None,
+        interpretation_executor: Executor | None = None,
+    ) -> None:
         self.custom_classes = custom_classes
         self.allow_missing = allow_missing
         self.real_options = real_options
@@ -701,7 +704,12 @@ class _UprootOpenAndReadNumpy:
         self.decompression_executor = decompression_executor
         self.interpretation_executor = interpretation_executor
 
-    def __call__(self, file_path_object_path_istep_nsteps_ischunk):
+    def __call__(
+        self,
+        file_path_object_path_istep_nsteps_ischunk: tuple[
+            Any, str | None, int, int, bool
+        ],
+    ) -> numpy.ndarray[Any, Any]:
         (
             file_path,
             object_path,
@@ -714,7 +722,7 @@ class _UprootOpenAndReadNumpy:
             object_path,
             self.custom_classes,
             self.allow_missing,
-            self.real_options,
+            dict(self.real_options),
         )
         _check_numpy_dtype(ttree[self.key], self.expected_dtype)
         num_entries = ttree.num_entries
@@ -749,13 +757,19 @@ which has {num_entries} entries"""
         return _coerce_numpy_chunk(arr, self.expected_dtype)
 
 
-def _regularize_tree_step_size(ttree, step_size, entry_start, entry_stop, common_keys):
+def _regularize_tree_step_size(
+    ttree: Any,
+    step_size: int | str,
+    entry_start: int,
+    entry_stop: int,
+    common_keys: Iterable[str],
+) -> int:
     if isinstance(ttree, HasFields):
         akform, _ = ttree.to_akform(
             filter_field=_filter_field_by_key(ttree, common_keys)
         )
         return _RNTuple_regularize_step_size(
-            ttree, akform, step_size, entry_start, entry_stop
+            cast(Any, ttree), akform, step_size, entry_start, entry_stop
         )
     else:
         branchid_interpretation = {}
@@ -768,21 +782,21 @@ def _regularize_tree_step_size(ttree, step_size, entry_start, entry_stop, common
 
 
 def _get_dask_array(
-    files,
-    filter_name,
-    filter_typename,
-    filter_branch,
-    recursive,
-    full_paths,
-    step_size,
-    custom_classes,
-    allow_missing,
-    real_options,
-    interp_options,
-    steps_per_file,
-    decompression_executor,
-    interpretation_executor,
-):
+    files: Any,
+    filter_name: Any,
+    filter_typename: Any,
+    filter_branch: Any,
+    recursive: bool,
+    full_paths: bool,
+    step_size: int | str | uproot._util._Unset,
+    custom_classes: dict[str, Any] | None,
+    allow_missing: bool,
+    real_options: Mapping[str, Any],
+    interp_options: Mapping[str, Any],
+    steps_per_file: int | uproot._util._Unset,
+    decompression_executor: Executor | None,
+    interpretation_executor: Executor | None,
+) -> dict[str, Any]:
     ttrees, common_keys, _, explicit_chunks = _resolve_trees_and_keys(
         files,
         filter_name,
@@ -792,7 +806,7 @@ def _get_dask_array(
         full_paths,
         custom_classes,
         allow_missing,
-        real_options,
+        dict(real_options),
     )
 
     # this is the earliest time we can deal with an unset step_size
@@ -800,7 +814,9 @@ def _get_dask_array(
         assert steps_per_file is not unset  # either assigned or assumed to be 1
         total_files = len(ttrees)
         total_entries = sum(ttree.num_entries for ttree in ttrees)
-        step_size = max(1, math.ceil(total_entries / (total_files * steps_per_file)))
+        step_size = max(
+            1, math.ceil(total_entries / (total_files * cast(int, steps_per_file)))
+        )
 
     common_keys = _normalize_grouped_keys(ttrees[0], common_keys, full_paths)
 
@@ -811,7 +827,7 @@ def _get_dask_array(
         entry_start = 0
         entry_stop = ttree.num_entries
         ttree_step = _regularize_tree_step_size(
-            ttree, step_size, entry_start, entry_stop, common_keys
+            ttree, cast("int | str", step_size), entry_start, entry_stop, common_keys
         )
         step_sum += int(ttree_step)
 
@@ -822,7 +838,9 @@ def _get_dask_array(
         expected_dtype = _branch_or_field_numpy_dtype(ttrees[0][key])
         for ttree in ttrees[1:]:
             _check_numpy_dtype(ttree[key], expected_dtype)
-        dt, inner_shape = uproot.interpretation.numerical._dtype_shape(expected_dtype)
+        dt, inner_shape = uproot.interpretation.numerical._dtype_shape(
+            cast("numpy.dtype[Any]", expected_dtype)
+        )
 
         chunks = []
         chunk_args = []
@@ -878,23 +896,23 @@ which has {entry_stop} entries"""
 
 
 def _get_dask_array_delay_open(
-    files,
-    filter_name,
-    filter_typename,
-    filter_branch,
-    recursive,
-    full_paths,
-    custom_classes,
-    allow_missing,
-    real_options,
-    interp_options,
-    steps_per_file,
-    decompression_executor,
-    interpretation_executor,
-):
+    files: Any,
+    filter_name: Any,
+    filter_typename: Any,
+    filter_branch: Any,
+    recursive: bool,
+    full_paths: bool,
+    custom_classes: dict[str, Any] | None,
+    allow_missing: bool,
+    real_options: Mapping[str, Any],
+    interp_options: Mapping[str, Any],
+    steps_per_file: int | uproot._util._Unset,
+    decompression_executor: Executor | None,
+    interpretation_executor: Executor | None,
+) -> dict[str, Any]:
     ffile_path, fobject_path = files[0][0:2]
     obj = uproot._util.regularize_object_path(
-        ffile_path, fobject_path, custom_classes, allow_missing, real_options
+        ffile_path, fobject_path, custom_classes, allow_missing, dict(real_options)
     )
     common_keys = obj.keys(
         recursive=recursive,
@@ -917,7 +935,9 @@ def _get_dask_array_delay_open(
 
     for key in common_keys:
         expected_dtype = _branch_or_field_numpy_dtype(obj[key])
-        dt, inner_shape = uproot.interpretation.numerical._dtype_shape(expected_dtype)
+        dt, inner_shape = uproot.interpretation.numerical._dtype_shape(
+            cast("numpy.dtype[Any]", expected_dtype)
+        )
 
         partitions = []
         partition_args = []
@@ -941,8 +961,9 @@ def _get_dask_array_delay_open(
                         )
                     )
             else:
-                partitions.extend([numpy.nan] * steps_per_file)
-                for istep in range(steps_per_file):
+                n_steps = cast(int, steps_per_file)
+                partitions.extend([numpy.nan] * n_steps)
+                for istep in range(n_steps):
                     partition_args.append(
                         (
                             ifile_path,
@@ -957,7 +978,7 @@ def _get_dask_array_delay_open(
             _UprootOpenAndReadNumpy(
                 custom_classes,
                 allow_missing,
-                real_options,
+                dict(real_options),
                 key,
                 interp_options,
                 expected_dtype,
@@ -975,9 +996,9 @@ def _get_dask_array_delay_open(
 
 class ImplementsFormMappingInfo(Protocol):
     @property
-    def behavior(self) -> dict | None: ...
+    def behavior(self) -> dict[Any, Any] | None: ...
 
-    buffer_key: str | Callable
+    buffer_key: str | Callable[..., Any]
 
     def parse_buffer_key(self, buffer_key: str) -> tuple[str, str]: ...
 
@@ -985,12 +1006,12 @@ class ImplementsFormMappingInfo(Protocol):
 
     def load_buffers(
         self,
-        tree: HasBranches,
+        tree: HasBranches | HasFields,
         keys: frozenset[str],
         start: int,
         stop: int,
-        decompression_executor: Executor,
-        interpretation_executor: Executor,
+        decompression_executor: Executor | None,
+        interpretation_executor: Executor | None,
         options: Any,
     ) -> Mapping[str, AwkArray]: ...
 
@@ -1000,7 +1021,7 @@ class ImplementsFormMapping(Protocol):
 
 
 class TrivialFormMappingInfo(ImplementsFormMappingInfo):
-    def __init__(self, form, subfields=False):
+    def __init__(self, form: Form, subfields: bool = False) -> None:
         assert isinstance(form, awkward.forms.RecordForm)
 
         self._form = form
@@ -1022,7 +1043,7 @@ class TrivialFormMappingInfo(ImplementsFormMappingInfo):
         """
         form_key_to_path: dict[str, str | None] = {}
 
-        def impl(form, path, split):
+        def impl(form: Form, path: str | None, split: bool) -> None:
             form_key_to_path[form.form_key] = path
             if form.is_record and split:
                 for field in form.fields:
@@ -1035,7 +1056,7 @@ class TrivialFormMappingInfo(ImplementsFormMappingInfo):
         impl(form, None, True)
         return form_key_to_path
 
-    buffer_key: Final[str] = "{form_key}-{attribute}"
+    buffer_key: Any = "{form_key}-{attribute}"
 
     def parse_buffer_key(self, buffer_key: str) -> tuple[str, str]:
         form_key, attribute = buffer_key.rsplit("-", maxsplit=1)
@@ -1047,7 +1068,9 @@ class TrivialFormMappingInfo(ImplementsFormMappingInfo):
             # Identify form key
             form_key, _attribute = buffer_key.rsplit("-", maxsplit=1)
             # Identify key from form_key
-            keys.add(self._form_key_to_key[form_key])
+            key = self._form_key_to_key[form_key]
+            if key is not None:
+                keys.add(key)
         # reading a subfield reads the collections above it, so they need not be read whole
         if self.subfields:
             keys -= _ancestors(keys)
@@ -1055,16 +1078,17 @@ class TrivialFormMappingInfo(ImplementsFormMappingInfo):
 
     def load_buffers(
         self,
-        tree: HasBranches,
+        tree: HasBranches | HasFields,
         keys: frozenset[str],
         start: int,
         stop: int,
-        decompression_executor,
-        interpretation_executor,
+        decompression_executor: Executor | None,
+        interpretation_executor: Executor | None,
         options: Any,
     ) -> Mapping[str, AwkArray]:
         # An RNTuple reads every leaf beneath a requested key, selected by key because a name
         # like "x" would also select the fields named "x" in other records.
+        selection: dict[str, Any]
         if isinstance(tree, HasFields):
             # by field-name tuple, so braces and glob characters in a name are literal; a
             # top-level field is selected whole, as a dot in its name (which ROOT forbids,
@@ -1090,7 +1114,7 @@ class TrivialFormMappingInfo(ImplementsFormMappingInfo):
         # default) ensures that AsGrouped branches are returned as proper awkward
         # RecordArrays rather than Python tuples of sub-arrays (which how=tuple
         # would produce), allowing awkward.to_buffers() to work correctly below.
-        arrays = tree.arrays(
+        arrays = cast(Any, tree).arrays(
             **selection,
             entry_start=start,
             entry_stop=stop,
@@ -1122,15 +1146,15 @@ class TrivialFormMappingInfo(ImplementsFormMappingInfo):
         return container
 
 
-def _contents(form):
+def _contents(form: Form) -> list[Form]:
     if form.is_record or form.is_union:
-        return form.contents
+        return list(form.contents)
     if form.is_list or form.is_option or form.is_indexed:
         return [form.content]
     return []
 
 
-def _tuples_as_records(form):
+def _tuples_as_records(form: Form) -> Form:
     """``form`` with its tuples as records with the same field names, since Awkward renumbers a
     subset of a tuple's fields and they would no longer match the RNTuple's fields."""
     if form.is_record:
@@ -1144,12 +1168,12 @@ def _tuples_as_records(form):
     return form
 
 
-def _ancestors(keys):
+def _ancestors(keys: Iterable[str]) -> set[str]:
     """The dotted paths strictly above ``keys``."""
     return {key[:i] for key in keys for i, c in enumerate(key) if c == "."}
 
 
-def _subfield_paths(form, path=None):
+def _subfield_paths(form: Form, path: str | None = None) -> Iterator[str]:
     """The dotted paths of the record fields beneath ``form``'s top-level fields."""
     if form.is_record:
         for field in form.fields:
@@ -1161,7 +1185,7 @@ def _subfield_paths(form, path=None):
         yield from _subfield_paths(form.content, path)
 
 
-def _covered(key, keys):
+def _covered(key: str, keys: Iterable[str]) -> bool:
     """Whether reading ``keys`` reads ``key``: an RNTuple field is read with its subfields."""
     while key not in keys:
         key, dot, _ = key.rpartition(".")
@@ -1170,7 +1194,7 @@ def _covered(key, keys):
     return True
 
 
-def _rntuple_leaf_paths(form, prefix):
+def _rntuple_leaf_paths(form: Form, prefix: str) -> list[str]:
     """The dotted names ``RNTuple.keys()`` gives the leaves under ``prefix`` in ``form``; a
     collection or option level adds no segment."""
     if form.is_record:
@@ -1193,16 +1217,17 @@ class FormMappingInfoWithVirtualArrays(TrivialFormMappingInfo):
         keys: frozenset[str],
         start: int,
         stop: int,
-        decompression_executor,
-        interpretation_executor,
+        decompression_executor: Executor | None,
+        interpretation_executor: Executor | None,
         options: Any,
-    ) -> Mapping[str, AwkArray]:
+    ) -> Mapping[str, Any]:
 
-        def generator(tree, buffer_key):
+        def generator(tree: HasBranches, buffer_key: str) -> Callable[[], Any]:
             form_key, _ = self.parse_buffer_key(buffer_key)
             key = self._form_key_to_key[form_key]
 
-            def _generator():
+            def _generator() -> Any:
+                assert key is not None
                 array = self.load_buffers(
                     tree,
                     frozenset({key}),
@@ -1220,7 +1245,7 @@ class FormMappingInfoWithVirtualArrays(TrivialFormMappingInfo):
                         raise ValueError(
                             f"{access_log=} needs to implement '__iadd__'."
                         )
-                    else:
+                    elif key is not None:
                         access_log += [Accessed(branch=key, buffer_key=buffer_key)]
 
                 return array
@@ -1246,21 +1271,21 @@ class FormMappingWithVirtualArrays(ImplementsFormMapping):
         return new_form, FormMappingInfoWithVirtualArrays(new_form)
 
 
-T = TypeVar("T")
+T = TypeVar("T", bound="UprootReadMixin")
 
 
 def _read_tree(
-    tree,
-    keys,
-    start,
-    stop,
+    tree: Any,
+    keys: Iterable[str],
+    start: int,
+    stop: int,
     *,
-    expected_form,
-    form_mapping_info,
-    interp_options,
-    decompression_executor,
-    interpretation_executor,
-):
+    expected_form: Form,
+    form_mapping_info: ImplementsFormMappingInfo,
+    interp_options: Mapping[str, Any],
+    decompression_executor: Executor | None,
+    interpretation_executor: Executor | None,
+) -> AwkArray:
     """Read entries ``[start, stop)`` of ``keys`` from ``tree`` through a form mapping: the
     mapping loads the buffers of ``keys``; every other buffer of ``expected_form`` is filled by
     the mapping's ``buffer_replacements`` when it has them, else by a placeholder."""
@@ -1273,9 +1298,10 @@ def _read_tree(
     # The remap implementation should correctly populate the generated
     # buffer mapping in __call__, such that the high-level form can be
     # used in `from_buffers`
+    keys_fs = frozenset(keys)
     mapping = form_mapping_info.load_buffers(
         tree,
-        keys,
+        keys_fs,
         start,
         stop,
         decompression_executor,
@@ -1285,14 +1311,14 @@ def _read_tree(
 
     # Populate container with placeholders if keys aren't required
     # Otherwise, read from disk
-    keys = frozenset(keys)
     # a dotted RNTuple key names a subfield, read with everything beneath it and the
     # structure above it; a dotted TTree branch name is just a name
+    read: Callable[[str], bool]
     if isinstance(tree, HasFields) or getattr(form_mapping_info, "subfields", False):
-        above = _ancestors(keys)
-        read = lambda key: key in above or _covered(key, keys)  # noqa: E731
+        above = _ancestors(keys_fs)
+        read = lambda key: key in above or _covered(key, keys_fs)  # noqa: E731
     else:
-        read = keys.__contains__
+        read = keys_fs.__contains__
     container = {}
     for buffer_key, dtype in expected_form.expected_from_buffers(
         buffer_key=form_mapping_info.buffer_key
@@ -1344,14 +1370,17 @@ class UprootReadMixin:
     interp_options: dict[str, Any]
     allow_read_errors_with_report: bool | tuple[type[BaseException], ...]
 
+    decompression_executor: Executor | None
+    interpretation_executor: Executor | None
+
     @property
-    def allowed_exceptions(self):
+    def allowed_exceptions(self) -> tuple[type[BaseException], ...]:
         if isinstance(self.allow_read_errors_with_report, tuple):
             return self.allow_read_errors_with_report
         return (OSError,)
 
     @property
-    def caught_exceptions(self):
+    def caught_exceptions(self) -> tuple[type[BaseException], ...]:
         # coalesced read errors are OSErrors that can match on their original error
         return (*self.allowed_exceptions, OSError)
 
@@ -1390,7 +1419,7 @@ class UprootReadMixin:
             behavior=self.form_mapping_info.behavior,
         )
 
-    def mock_empty(self, backend) -> AwkArray:
+    def mock_empty(self, backend: Any) -> AwkArray:
         return awkward.to_backend(
             self.expected_form.length_zero_array(highlevel=False),
             backend=backend,
@@ -1398,7 +1427,9 @@ class UprootReadMixin:
             behavior=self.form_mapping_info.behavior,
         )
 
-    def prepare_for_projection(self) -> tuple[AwkArray, TypeTracerReport, dict]:
+    def prepare_for_projection(
+        self,
+    ) -> tuple[AwkArray, TypeTracerReport, dict[str, Any]]:
         dask_awkward = uproot.extras.dask_awkward()
 
         # A form mapping will (may) remap the base form into a new form
@@ -1424,23 +1455,25 @@ class UprootReadMixin:
             },
         )
 
-    def project(self: T, *, report: TypeTracerReport, state: dict) -> T:
+    def project(self, *, report: TypeTracerReport, state: dict[str, Any]) -> Self:
         keys = self.necessary_columns(report=report, state=state)
         return self.project_keys(keys)
 
-    def project_manually(self: T, columns: frozenset[str]) -> T:
+    def project_manually(self, columns: frozenset[str]) -> Self:
         return self.project_keys(columns)
 
     def necessary_columns(
-        self, *, report: TypeTracerReport, state: dict
+        self, *, report: TypeTracerReport, state: dict[str, Any]
     ) -> frozenset[str]:
         ## Read from stash
         # Form hierarchy information
-        form_key_to_parent_form_key: dict = state["trace"][
+        form_key_to_parent_form_key: dict[str, str | None] = state["trace"][
             "form_key_to_parent_form_key"
         ]
         # Buffer hierarchy information
-        form_key_to_buffer_keys: dict = state["trace"]["form_key_to_buffer_keys"]
+        form_key_to_buffer_keys: dict[str, Any] = state["trace"][
+            "form_key_to_buffer_keys"
+        ]
         # Restructured form information
         form_info = state["form_info"]
 
@@ -1465,11 +1498,13 @@ class UprootReadMixin:
             if key in common_keys or (key in subfields and _covered(key, common_keys))
         )
 
-    def project_keys(self: T, keys: frozenset[str]) -> T:
+    def project_keys(self, keys: frozenset[str]) -> Self:
         raise NotImplementedError
 
 
-def _report_failure(exception, call_time, *args, **kwargs):
+def _report_failure(
+    exception: BaseException, call_time: float, *args: Any, **kwargs: Any
+) -> AwkArray:
     return awkward.Array(
         [
             {
@@ -1487,7 +1522,7 @@ def _report_failure(exception, call_time, *args, **kwargs):
     )
 
 
-def _report_success(duration, *args, **kwargs):
+def _report_success(duration: float, *args: Any, **kwargs: Any) -> AwkArray:
     counters = kwargs.pop("counters")
     return awkward.Array(
         [
@@ -1506,9 +1541,9 @@ def _report_success(duration, *args, **kwargs):
     )
 
 
-def with_duration(f):
+def with_duration(f: Callable[..., Any]) -> Callable[..., tuple[Any, float]]:
     @functools.wraps(f)
-    def wrapper(*args, **kwargs):
+    def wrapper(*args: Any, **kwargs: Any) -> tuple[Any, float]:
         start = time.monotonic()
         result = f(*args, **kwargs)
         stop = time.monotonic()
@@ -1520,15 +1555,15 @@ def with_duration(f):
 class _UprootRead(UprootReadMixin):
     def __init__(
         self,
-        ttrees,
-        common_keys: frozenset[str],
+        ttrees: Sequence[Any],
+        common_keys: frozenset[str] | Iterable[str],
         interp_options: dict[str, Any],
         base_form: Form,
         expected_form: Form,
         form_mapping_info: ImplementsFormMappingInfo,
         allow_read_errors_with_report: bool | tuple[type[BaseException], ...],
-        decompression_executor,
-        interpretation_executor,
+        decompression_executor: Executor | None,
+        interpretation_executor: Executor | None,
     ) -> None:
         self.ttrees = ttrees
         self.common_keys = frozenset(common_keys)
@@ -1540,20 +1575,23 @@ class _UprootRead(UprootReadMixin):
         self.decompression_executor = decompression_executor
         self.interpretation_executor = interpretation_executor
 
-    def project_keys(self: T, keys: frozenset[str]) -> T:
-        return _UprootRead(
-            self.ttrees,
-            keys,
-            self.interp_options,
-            self.base_form,
-            self.expected_form,
-            self.form_mapping_info,
-            self.allow_read_errors_with_report,
-            self.decompression_executor,
-            self.interpretation_executor,
+    def project_keys(self, keys: frozenset[str]) -> Self:
+        return cast(
+            "Self",
+            _UprootRead(
+                self.ttrees,
+                keys,
+                self.interp_options,
+                self.base_form,
+                self.expected_form,
+                self.form_mapping_info,
+                self.allow_read_errors_with_report,
+                self.decompression_executor,
+                self.interpretation_executor,
+            ),
         )
 
-    def __call__(self, i_start_stop):
+    def __call__(self, i_start_stop: tuple[int, int, int]) -> Any:
         i, start, stop = i_start_stop
         if self.return_report:
             call_time = time.time_ns()
@@ -1588,7 +1626,9 @@ class _UprootRead(UprootReadMixin):
         result, _ = self._call_impl(i, start, stop)
         return result
 
-    def _call_impl(self, i, start, stop):
+    def _call_impl(
+        self, i: int, start: int, stop: int
+    ) -> tuple[AwkArray, SourcePerformanceCounters]:
         return self.read_tree(
             self.ttrees[i],
             start,
@@ -1599,17 +1639,17 @@ class _UprootRead(UprootReadMixin):
 class _UprootOpenAndRead(UprootReadMixin):
     def __init__(
         self,
-        custom_classes,
-        allow_missing,
-        real_options,
-        common_keys,
-        interp_options,
+        custom_classes: dict[str, Any] | None,
+        allow_missing: bool,
+        real_options: Mapping[str, Any],
+        common_keys: frozenset[str] | Iterable[str],
+        interp_options: dict[str, Any],
         base_form: Form,
         expected_form: Form,
         form_mapping_info: ImplementsFormMappingInfo,
         allow_read_errors_with_report: bool | tuple[type[BaseException], ...],
-        decompression_executor,
-        interpretation_executor,
+        decompression_executor: Executor | None,
+        interpretation_executor: Executor | None,
     ) -> None:
         self.custom_classes = custom_classes
         self.allow_missing = allow_missing
@@ -1624,14 +1664,19 @@ class _UprootOpenAndRead(UprootReadMixin):
         self.interpretation_executor = interpretation_executor
 
     def _call_impl(
-        self, file_path, object_path, i_step_or_start, n_steps_or_stop, is_chunk
-    ):
+        self,
+        file_path: Any,
+        object_path: str | None,
+        i_step_or_start: int,
+        n_steps_or_stop: int,
+        is_chunk: bool,
+    ) -> tuple[AwkArray, SourcePerformanceCounters]:
         ttree = uproot._util.regularize_object_path(
             file_path,
             object_path,
             self.custom_classes,
             self.allow_missing,
-            self.real_options,
+            dict(self.real_options),
         )
         num_entries = ttree.num_entries
         if is_chunk:
@@ -1663,7 +1708,7 @@ which has {num_entries} entries"""
             stop,
         )
 
-    def __call__(self, blockwise_args):
+    def __call__(self, blockwise_args: tuple[Any, str | None, int, int, bool]) -> Any:
         (
             file_path,
             object_path,
@@ -1711,23 +1756,26 @@ which has {num_entries} entries"""
         )
         return result
 
-    def project_keys(self: T, keys: frozenset[str]) -> T:
-        return _UprootOpenAndRead(
-            self.custom_classes,
-            self.allow_missing,
-            self.real_options,
-            keys,
-            self.interp_options,
-            self.base_form,
-            self.expected_form,
-            self.form_mapping_info,
-            self.allow_read_errors_with_report,
-            self.decompression_executor,
-            self.interpretation_executor,
+    def project_keys(self, keys: frozenset[str]) -> Self:
+        return cast(
+            "Self",
+            _UprootOpenAndRead(
+                self.custom_classes,
+                self.allow_missing,
+                dict(self.real_options),
+                keys,
+                self.interp_options,
+                self.base_form,
+                self.expected_form,
+                self.form_mapping_info,
+                self.allow_read_errors_with_report,
+                self.decompression_executor,
+                self.interpretation_executor,
+            ),
         )
 
 
-def _leaf_to_tree(obj):
+def _leaf_to_tree(obj: Any) -> tuple[Any, TBranch | None]:
     """A leaf ``TBranch`` given as the object path stands for its parent ``TTree`` with that one
     branch selected: ``(tree, leaf)``, with ``leaf`` ``None`` for any other object."""
     if isinstance(obj, TBranch) and len(obj.keys(recursive=True)) == 0:
@@ -1736,22 +1784,22 @@ def _leaf_to_tree(obj):
 
 
 def _resolve_trees_and_keys(
-    files,
-    filter_name,
-    filter_typename,
-    filter_branch,
-    recursive,
-    full_paths,
-    custom_classes,
-    allow_missing,
-    real_options,
-):
+    files: Sequence[Any],
+    filter_name: Any,
+    filter_typename: Any,
+    filter_branch: Any,
+    recursive: bool,
+    full_paths: bool,
+    custom_classes: dict[str, Any] | None,
+    allow_missing: bool,
+    real_options: Mapping[str, Any],
+) -> tuple[list[Any], list[str], list[bool], list[Any] | None]:
     """Open every entry of ``files`` and intersect their keys (:func:`_trees_and_keys`)."""
     found = []
     for file_object_maybechunks in files:
         file_path, object_path = file_object_maybechunks[0:2]
         obj = uproot._util.regularize_object_path(
-            file_path, object_path, custom_classes, allow_missing, real_options
+            file_path, object_path, custom_classes, allow_missing, dict(real_options)
         )
         if obj is not None:
             found.append((obj, *file_object_maybechunks[2:]))
@@ -1761,33 +1809,34 @@ def _resolve_trees_and_keys(
 
 
 def _trees_and_keys(
-    found,
-    files,
-    filter_name,
-    filter_typename,
-    filter_branch,
-    recursive,
-    full_paths,
-    first_of=None,
-):
+    found: Sequence[tuple[Any, ...]],
+    files: Sequence[Any],
+    filter_name: Any,
+    filter_typename: Any,
+    filter_branch: Any,
+    recursive: bool,
+    full_paths: bool,
+    first_of: int | None = None,
+) -> tuple[list[Any], list[str], list[bool], list[Any] | None]:
     """Intersect the keys of ``found``, the ``(object, *steps)`` of the entries of ``files``
     (named in errors) whose object exists; a leaf ``TBranch`` stands for its parent ``TTree`` with
     that one branch selected (``is_self``). Returns ``(ttrees, common_keys, is_self,
     explicit_chunks)``; ``explicit_chunks`` is ``None`` unless every entry carries its own
     ``steps``. ``first_of=N`` says ``found`` is only the first of ``N`` files, standing for all.
     """
-    ttrees = []
-    explicit_chunks = []
-    common_keys = None
-    is_self = []
-    rntuple_keys = []
+    ttrees: list[Any] = []
+    explicit_chunks: list[Any] | None = []
+    common_keys: list[str] = []
+    has_common_keys = False
+    is_self: list[bool] = []
+    rntuple_keys: list[set[str]] = []
 
     for given, *steps in found:
         obj, original = _leaf_to_tree(given)
         if original is not None:
             is_self.append(True)
 
-            def real_filter_branch(branch):
+            def real_filter_branch(branch: Any) -> Any:
                 return branch is original and filter_branch(branch)  # noqa: B023
 
         else:
@@ -1795,7 +1844,7 @@ def _trees_and_keys(
             real_filter_branch = filter_branch
 
         ttrees.append(obj)
-        if steps:
+        if steps and explicit_chunks is not None:
             explicit_chunks.append(steps[0])
         else:
             explicit_chunks = None  # they all have it or none of them have it
@@ -1818,11 +1867,12 @@ def _trees_and_keys(
             new_keys = _with_subfield_keys(obj, new_keys)
             rntuple_keys.append(set(new_keys))
 
-        if common_keys is None:
-            common_keys = new_keys
+        if not has_common_keys:
+            common_keys = list(new_keys)
+            has_common_keys = True
         else:
-            new_keys = set(new_keys)
-            common_keys = [key for key in common_keys if key in new_keys]
+            new_keys_set = set(new_keys)
+            common_keys = [key for key in common_keys if key in new_keys_set]
 
     if len(rntuple_keys) > 1:
         common_keys = _drop_partly_common_fields(common_keys, rntuple_keys)
@@ -1831,7 +1881,7 @@ def _trees_and_keys(
         raise ValueError(
             "allow_missing=True and no TTrees or RNTuples found in\n\n    {}".format(
                 "\n    ".join(
-                    f"{{{f.file.file_path if isinstance(f, (HasBranches, HasFields)) else f!r}: {f.object_path if isinstance(f, (HasBranches, HasFields)) else o!r}}}"
+                    f"{{{cast(Any, f).file.file_path if isinstance(f, (HasBranches, HasFields)) else f!r}: {cast(Any, f).object_path if isinstance(f, (HasBranches, HasFields)) else o!r}}}"
                     for f, o, *_ in files
                 )
             )
@@ -1849,7 +1899,7 @@ def _trees_and_keys(
         raise ValueError(
             "TTrees in\n\n    {}\n\nhave no TBranches in common".format(
                 "\n    ".join(
-                    f"{{{f.file.file_path if isinstance(f, (HasBranches, HasFields)) else f!r}: {f.object_path if isinstance(f, (HasBranches, HasFields)) else o!r}}}"
+                    f"{{{cast(Any, f).file.file_path if isinstance(f, (HasBranches, HasFields)) else f!r}: {cast(Any, f).object_path if isinstance(f, (HasBranches, HasFields)) else o!r}}}"
                     for f, o, *_ in files
                 )
             )
@@ -1858,12 +1908,14 @@ def _trees_and_keys(
     return ttrees, common_keys, is_self, explicit_chunks
 
 
-def _drop_partly_common_fields(common_keys, keys_per_file):
+def _drop_partly_common_fields(
+    common_keys: Iterable[str], keys_per_file: Iterable[set[str]]
+) -> list[str]:
     """Drop the RNTuple fields that have subfields missing from some of the files, keeping
     their common subfields. Otherwise, reading a field with all of its subfields would
     request subfields that some files don't have."""
     common = set(common_keys)
-    partly_common = set()
+    partly_common: set[str] = set()
     for keys in keys_per_file:
         for key in keys - common:
             parts = key.split(".")
@@ -1871,7 +1923,9 @@ def _drop_partly_common_fields(common_keys, keys_per_file):
     return [key for key in common_keys if key not in partly_common]
 
 
-def _normalize_grouped_keys(ttree, common_keys, full_paths):
+def _normalize_grouped_keys(
+    ttree: Any, common_keys: list[str], full_paths: bool
+) -> list[str]:
     """Normalise AsGrouped branches in common_keys according to which of their children also
     appear in common_keys:
 
@@ -1911,7 +1965,12 @@ def _normalize_grouped_keys(ttree, common_keys, full_paths):
     ]
 
 
-def _base_form_of(ttree, common_keys, ak_add_doc, form_mapping):
+def _base_form_of(
+    ttree: Any,
+    common_keys: Sequence[str],
+    ak_add_doc: bool | dict[str, str],
+    form_mapping: ImplementsFormMapping | None,
+) -> Form:
     """The dataset's base form from one open tree, with ``ak_add_doc`` applied; a ``TTree`` form
     also carries the branch typenames a mapping may read."""
     if isinstance(ttree, HasFields):
@@ -1926,7 +1985,11 @@ def _base_form_of(ttree, common_keys, ak_add_doc, form_mapping):
     return base_form
 
 
-def _mapping_of(form_mapping, base_form, subfields=False):
+def _mapping_of(
+    form_mapping: ImplementsFormMapping | None,
+    base_form: Form,
+    subfields: bool = False,
+) -> tuple[Form, ImplementsFormMappingInfo]:
     """``(expected_form, form_mapping_info)``: the trivial mapping when none is given, which
     reads an RNTuple (``subfields``) by subfield."""
     if form_mapping is None:
@@ -1936,23 +1999,23 @@ def _mapping_of(form_mapping, base_form, subfields=False):
 
 
 def _get_dak_array(
-    files,
-    filter_name,
-    filter_typename,
-    filter_branch,
-    recursive,
-    full_paths,
-    step_size,
-    custom_classes,
-    allow_missing,
-    real_options,
-    interp_options,
-    form_mapping,
-    steps_per_file,
-    allow_read_errors_with_report,
-    decompression_executor,
-    interpretation_executor,
-):
+    files: Any,
+    filter_name: Any,
+    filter_typename: Any,
+    filter_branch: Any,
+    recursive: bool,
+    full_paths: bool,
+    step_size: int | str | uproot._util._Unset,
+    custom_classes: dict[str, Any] | None,
+    allow_missing: bool,
+    real_options: Mapping[str, Any],
+    interp_options: dict[str, Any],
+    form_mapping: ImplementsFormMapping | None,
+    steps_per_file: int | uproot._util._Unset,
+    allow_read_errors_with_report: bool | tuple[type[BaseException], ...],
+    decompression_executor: Executor | None,
+    interpretation_executor: Executor | None,
+) -> Any:
     dask_awkward = uproot.extras.dask_awkward()
 
     ttrees, common_keys, _, explicit_chunks = _resolve_trees_and_keys(
@@ -1964,7 +2027,7 @@ def _get_dak_array(
         full_paths,
         custom_classes,
         allow_missing,
-        real_options,
+        dict(real_options),
     )
 
     # this is the earliest time we can deal with an unset step_size
@@ -1972,7 +2035,9 @@ def _get_dak_array(
         assert steps_per_file is not unset  # either assigned or assumed to be 1
         total_files = len(ttrees)
         total_entries = sum(ttree.num_entries for ttree in ttrees)
-        step_size = max(1, math.ceil(total_entries / (total_files * steps_per_file)))
+        step_size = max(
+            1, math.ceil(total_entries / (total_files * cast(int, steps_per_file)))
+        )
 
     common_keys = _normalize_grouped_keys(ttrees[0], common_keys, full_paths)
 
@@ -1981,7 +2046,7 @@ def _get_dak_array(
         entry_start = 0
         entry_stop = ttree.num_entries
         ttree_step = _regularize_tree_step_size(
-            ttree, step_size, entry_start, entry_stop, common_keys
+            ttree, cast("int | str", step_size), entry_start, entry_stop, common_keys
         )
         step_sum += int(ttree_step)
 
@@ -2018,7 +2083,7 @@ which has {entry_stop} entries"""
                     partition_args.append((i, start, stop))
 
     base_form = _base_form_of(
-        ttrees[0], common_keys, interp_options.get("ak_add_doc"), form_mapping
+        ttrees[0], common_keys, interp_options.get("ak_add_doc", False), form_mapping
     )
 
     if len(partition_args) == 0:
@@ -2055,23 +2120,23 @@ which has {entry_stop} entries"""
 
 
 def _get_dak_array_delay_open(
-    files,
-    filter_name,
-    filter_typename,
-    filter_branch,
-    recursive,
-    full_paths,
-    custom_classes,
-    allow_missing,
-    real_options,
-    interp_options,
-    form_mapping,
-    steps_per_file,
-    allow_read_errors_with_report,
-    known_base_form,
-    decompression_executor,
-    interpretation_executor,
-):
+    files: Any,
+    filter_name: Any,
+    filter_typename: Any,
+    filter_branch: Any,
+    recursive: bool,
+    full_paths: bool,
+    custom_classes: dict[str, Any] | None,
+    allow_missing: bool,
+    real_options: Mapping[str, Any],
+    interp_options: dict[str, Any],
+    form_mapping: ImplementsFormMapping | None,
+    steps_per_file: int | uproot._util._Unset,
+    allow_read_errors_with_report: bool | tuple[type[BaseException], ...],
+    known_base_form: Form | None,
+    decompression_executor: Executor | None,
+    interpretation_executor: Executor | None,
+) -> Any:
     dask_awkward = uproot.extras.dask_awkward()
 
     ffile_path, fobject_path = files[0][0:2]
@@ -2082,7 +2147,7 @@ def _get_dak_array_delay_open(
         is_rntuple = False  # unknown without opening a file: read whole fields
     else:
         obj = uproot._util.regularize_object_path(
-            ffile_path, fobject_path, custom_classes, allow_missing, real_options
+            ffile_path, fobject_path, custom_classes, allow_missing, dict(real_options)
         )
         common_keys = obj.keys(
             recursive=recursive,
@@ -2099,11 +2164,11 @@ def _get_dak_array_delay_open(
         )
         common_keys = _normalize_grouped_keys(obj, common_keys, full_paths)
         base_form = _base_form_of(
-            obj, common_keys, interp_options.get("ak_add_doc"), form_mapping
+            obj, common_keys, interp_options.get("ak_add_doc", False), form_mapping
         )
         is_rntuple = isinstance(obj, HasFields)
 
-    divisions = [0]
+    divisions: list[int] | None = [0]
     partition_args = []
     for ifile_iobject_maybeichunks in files:
         chunks = None
@@ -2113,7 +2178,8 @@ def _get_dak_array_delay_open(
 
         if chunks is not None:
             for start, stop in chunks:
-                divisions.append(divisions[-1] + (stop - start))
+                if divisions is not None:
+                    divisions.append(divisions[-1] + (stop - start))
                 partition_args.append(
                     (
                         ifile_path,
@@ -2125,13 +2191,14 @@ def _get_dak_array_delay_open(
                 )
         else:
             divisions = None  # they all have it or none of them have it
-            for istep in range(steps_per_file):
+            n_steps = cast(int, steps_per_file)
+            for istep in range(n_steps):
                 partition_args.append(
                     (
                         ifile_path,
                         iobject_path,
                         istep,
-                        steps_per_file,
+                        n_steps,
                         False,
                     )
                 )
@@ -2141,7 +2208,7 @@ def _get_dak_array_delay_open(
     fn = _UprootOpenAndRead(
         custom_classes,
         allow_missing,
-        real_options,
+        dict(real_options),
         list(
             base_form.fields
         ),  # the keys a read fetches: for an RNTuple, its top-level fields

@@ -39,6 +39,7 @@ import contextlib
 import hashlib
 import inspect
 import itertools
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import uproot
 import uproot._util
@@ -55,6 +56,15 @@ from uproot._dask import (
 from uproot._util import no_filter, unset
 from uproot.behaviors.RNTuple import HasFields
 from uproot.behaviors.TBranch import HasBranches, TBranch
+
+if TYPE_CHECKING:
+    from collections.abc import (
+        Generator,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
 
 #: An already-open TTree (``HasBranches``) or RNTuple (``HasFields``), given as ``files``.
 _open_tree_types = (HasBranches, HasFields)
@@ -96,22 +106,22 @@ class _GraphedTTreeSource:
 
     def __init__(
         self,
-        file_tree,
-        common_keys,
+        file_tree: Iterable[tuple[Any, str | None, _Spellings]],
+        common_keys: Iterable[str],
         *,
-        name,
-        expected_form,
-        form_mapping_info,
-        form_mapping=None,
-        interp_options,
-        custom_classes,
-        allow_missing,
-        options,
-        decompression_executor,
-        interpretation_executor,
-        explicit_chunks=None,
-        align_baskets=False,
-    ):
+        name: str | None,
+        expected_form: Any,
+        form_mapping_info: Any,
+        form_mapping: Any = None,
+        interp_options: dict[str, Any],
+        custom_classes: dict[str, Any] | None,
+        allow_missing: bool,
+        options: dict[str, Any],
+        decompression_executor: Any,
+        interpretation_executor: Any,
+        explicit_chunks: list[Any] | None = None,
+        align_baskets: bool = False,
+    ) -> None:
         # [(file_path, object_path or None, _spellings of the tree there)]
         self._file_tree = list(file_tree)
         self._common_keys = list(common_keys)
@@ -127,12 +137,14 @@ class _GraphedTTreeSource:
         self._interpretation_executor = interpretation_executor
         self._explicit_chunks = explicit_chunks  # per file: [(start, stop), ...]
         self._align_baskets = bool(align_baskets)
-        self._offsets_memo = {}  # (uri, tree, keys) -> aligned offsets, per process
+        self._offsets_memo: dict[tuple[str, str, tuple[str, ...]], list[int] | None] = (
+            {}
+        )  # (uri, tree, keys) -> aligned offsets, per process
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         return {**self.__dict__, "_offsets_memo": {}}
 
-    def source_identity(self):
+    def source_identity(self) -> tuple[Any, ...]:
         """What this source reads beyond its form, compared with ``==``: ``graphed``'s
         ``Session.source`` reuses a name's binding for an equal identity and refuses any other.
         """
@@ -149,7 +161,7 @@ class _GraphedTTreeSource:
             _Same(self._interpretation_executor),
         )
 
-    def _digest(self):
+    def _digest(self) -> str:
         """A short hash of the parts of ``source_identity`` a hash can keep, so reads it cannot
         tell apart (another cycle, ``custom_classes`` or executors, or a ``form_mapping`` with no
         ``source_identity``) get equal digests. ``_Spellings`` stay out because their ``==`` is
@@ -169,10 +181,10 @@ class _GraphedTTreeSource:
         return hashlib.sha256(repr(read).encode()).hexdigest()[:8]
 
     # ---- opening -------------------------------------------------------------------------
-    def _open_directory(self, file_path):
+    def _open_directory(self, file_path: Any) -> uproot.reading.ReadOnlyDirectory:
         return _open_directory(file_path, self._custom_classes, self._options)
 
-    def _opened_tree(self, file_path, object_path):
+    def _opened_tree(self, file_path: Any, object_path: str | None) -> Any:
         """:func:`_opened_object` with the options this source was given."""
         return _opened_object(
             file_path,
@@ -182,7 +194,7 @@ class _GraphedTTreeSource:
             self._options,
         )
 
-    def open_tree(self, partition, resources):
+    def open_tree(self, partition: Any, resources: Any) -> Any:
         """This partition's ``TTree``, from a file opened once per worker with the options
         ``uproot.graphed`` was given; ``None`` when ``allow_missing`` and the file lacks it.
         """
@@ -192,7 +204,7 @@ class _GraphedTTreeSource:
             self._allow_missing,
         )
 
-    def num_entries(self, partition):
+    def num_entries(self, partition: Any) -> int | None:
         """Entries in the whole ``TTree`` ``partition`` reads, so ``graphed`` can state a blind
         chunk's range when it reports a failure; opens the file, so call it only then.
 
@@ -202,9 +214,9 @@ class _GraphedTTreeSource:
         if self._align_baskets:
             return None
         with self._opened_tree(partition.uri, partition.tree) as tree:
-            return 0 if tree is None else tree.num_entries
+            return 0 if tree is None else int(tree.num_entries)
 
-    def _trees(self):
+    def _trees(self) -> Generator[Any, None, None]:
         """Every tree, opened here and now (the whole-dataset loader and ``graphed_head``). A
         tree's file closes when the generator resumes or is closed, so read it before either.
         """
@@ -214,7 +226,7 @@ class _GraphedTTreeSource:
                     yield tree
 
     # ---- reading -------------------------------------------------------------------------
-    def read_range(self, tree, keys, start, stop):
+    def read_range(self, tree: Any, keys: Iterable[str], start: int, stop: int) -> Any:
         """Entries ``[start, stop)`` of ``keys`` through the mapping (unread buffers are
         placeholders), as :doc:`uproot._dask.dask` reads a partition."""
         return _read_tree(
@@ -229,7 +241,7 @@ class _GraphedTTreeSource:
             interpretation_executor=self._interpretation_executor,
         )
 
-    def _empty(self):
+    def _empty(self) -> Any:
         import awkward
 
         return awkward.Array(
@@ -237,7 +249,7 @@ class _GraphedTTreeSource:
             behavior=self._form_mapping_info.behavior,
         )
 
-    def __call__(self):
+    def __call__(self) -> Any:
         import awkward
 
         with contextlib.closing(self._trees()) as trees:
@@ -250,7 +262,7 @@ class _GraphedTTreeSource:
         return parts[0] if len(parts) == 1 else awkward.concatenate(parts)
 
     # ---- graphed.write.PartitionedSource ----------------------------------------------
-    def partitions(self, steps_per_file=1):
+    def partitions(self, steps_per_file: int = 1) -> tuple[Any, ...]:
         """One partition per (file x step) — BLIND, so planning opens no file — or, when the
         ``files`` carried explicit ``steps``, exactly those entry ranges."""
         graphed = uproot.extras.graphed()
@@ -277,7 +289,9 @@ class _GraphedTTreeSource:
             for step in range(steps_per_file)
         )
 
-    def read_partition(self, partition, columns, resources):
+    def read_partition(
+        self, partition: Any, columns: Iterable[str] | None, resources: Any
+    ) -> Any:
         """One partition's chunk; ``columns`` is the declared read list (``None`` only from a
         hand-built plan: every selected branch)."""
         tree = self.open_tree(partition, resources)
@@ -289,7 +303,9 @@ class _GraphedTTreeSource:
             return self._empty()
         return self.read_range(tree, keys, start, stop)
 
-    def entry_range(self, partition, tree, keys):
+    def entry_range(
+        self, partition: Any, tree: Any, keys: Iterable[str]
+    ) -> tuple[int, int]:
         """The ``(start, stop)`` entries ``partition`` reads from ``tree``. With
         ``align_baskets``, a blind step's boundaries move to the nearest ``TBasket`` boundary
         shared by the ``TBranches`` that reading ``keys`` decompresses; a key absent from
@@ -314,7 +330,9 @@ class _GraphedTTreeSource:
             return start, stop
         return _snap(start, offsets), _snap(stop, offsets)
 
-    def projected_columns(self, outputs, *, on_fail="pass"):
+    def projected_columns(
+        self, outputs: Iterable[Any], *, on_fail: str = "pass"
+    ) -> tuple[str, ...]:
         """The ``TBranches`` this source declares for ``outputs`` (asked driver-side through
         ``graphed.write.declared_columns``).
 
@@ -333,21 +351,22 @@ class _GraphedTTreeSource:
             ).read_buffers
         )
 
-    def _columns_of(self, read_buffers):
+    def _columns_of(self, read_buffers: Mapping[str, Any]) -> tuple[str, ...]:
         """This source's ``TBranches`` in a projection's ``read_buffers``."""
         graphed = uproot.extras.graphed()
 
         info = self._form_mapping_info
-        buffer_keys = set()
-        for path, need in read_buffers.get(self._name, {}).items():
-            buffer_keys.update(
-                _mapped_buffer_keys(
-                    self._expected_form,
-                    path,
-                    need is graphed.projection.BufferNeed.DATA,
-                    info.buffer_key,
+        buffer_keys: set[str] = set()
+        if self._name is not None:
+            for path, need in read_buffers.get(self._name, {}).items():
+                buffer_keys.update(
+                    _mapped_buffer_keys(
+                        self._expected_form,
+                        path,
+                        need is graphed.projection.BufferNeed.DATA,
+                        info.buffer_key,
+                    )
                 )
-            )
         return tuple(sorted(info.keys_for_buffer_keys(frozenset(buffer_keys))))
 
 
@@ -356,20 +375,20 @@ class _Same:
 
     __slots__ = ("obj",)
 
-    def __init__(self, obj):
+    def __init__(self, obj: Any) -> None:
         self.obj = obj
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return isinstance(other, _Same) and other.obj is self.obj
 
-    __hash__ = None
+    __hash__: ClassVar[None] = None  # type: ignore[assignment]
 
 
-def _mapped_buffer_keys(form, path, data, buffer_key):
+def _mapped_buffer_keys(form: Any, path: str, data: bool, buffer_key: Any) -> set[str]:
     """The mapped form's buffer keys for one projected ``path``: every structure crossed on the
     way down to it, plus the endpoint's own — recursively when its ``data`` is read, and the list
     offsets alone when only its shape is."""
-    keys = set()
+    keys: set[str] = set()
     fields = path.split(".") if path != "<root>" else []
     while fields:
         if form.is_record:
@@ -383,7 +402,9 @@ def _mapped_buffer_keys(form, path, data, buffer_key):
     return keys
 
 
-def _name_from_object_path(file_tree):
+def _name_from_object_path(
+    file_tree: Sequence[tuple[Any, ...]],
+) -> str:
     """The ``TTree``'s name when no file was opened to ask it (``known_base_form=``): the object
     path the caller gave, without its ``TDirectory`` prefix or ``;cycle`` suffix — the same name
     the opened ``TTree`` reports, so a source keeps its identity either way."""
@@ -396,21 +417,21 @@ class _Spellings:
 
     __slots__ = ("paths",)
 
-    def __init__(self, paths):
+    def __init__(self, paths: Iterable[str | None]) -> None:
         self.paths = frozenset(paths)
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return isinstance(other, _Spellings) and not self.paths.isdisjoint(other.paths)
 
-    __hash__ = None
+    __hash__: ClassVar[None] = None  # type: ignore[assignment]
 
 
-def _spellings(given, given_path, found):
+def _spellings(given: Any, given_path: str | None, found: Any) -> _Spellings:
     """The object paths known, without I/O, to open the tree an entry of ``files`` reads: the
     path given, and for a tree in hand (``found``) its key's ``dir/name;cycle`` plus ``dir/name``
     when that opens the same key, so a spelling only an opened file could equate stays apart.
     """
-    paths = set()
+    paths: set[str | None] = set()
     if not isinstance(given, _open_tree_types):
         paths.add((given_path or "").lstrip("/") or None)
     if found is not None:
@@ -431,25 +452,28 @@ def _spellings(given, given_path, found):
     return _Spellings(paths)
 
 
-def _file_and_path(file_path, object_path):
+def _file_and_path(file_path: Any, object_path: str | None) -> tuple[Any, str | None]:
     """An already-open ``TTree``/``RNTuple`` given as a file is re-opened by path in the workers."""
     if isinstance(file_path, _open_tree_types):
-        return file_path.file.file_path, file_path.object_path
+        fp = cast(Any, file_path)
+        return fp.file.file_path, fp.object_path
     return file_path, object_path
 
 
-def _refuse_options(function, options):
+def _refuse_options(function: str, options: Mapping[str, Any]) -> None:
     """Refuse any ``_REFUSED`` keyword in the ``options`` of the public ``function``."""
     for option, instead in _REFUSED.items():
         if option in options:
             raise TypeError(f"uproot.{function}() got {option}=, {instead}")
 
 
-def _check_options(options, files=None):
+def _check_options(
+    options: Mapping[str, Any], files: Sequence[Any] | None = None
+) -> None:
     """Refuse or warn about ``options`` for a public entry point: before any I/O when ``files``
     is ``None``, and once regularized ``files`` say whether every file is local."""
     if files is None:
-        all_local = None
+        all_local: bool | None = None
     else:
         paths = (_file_and_path(file_path, None)[0] for file_path, *_ in files)
         all_local = all(
@@ -464,7 +488,11 @@ def _check_options(options, files=None):
     )
 
 
-def _open_directory(file_path, custom_classes, options):
+def _open_directory(
+    file_path: Any,
+    custom_classes: dict[str, Any] | None,
+    options: Mapping[str, Any],
+) -> uproot.reading.ReadOnlyDirectory:
     return uproot.reading.ReadOnlyFile(
         file_path,
         # the object cache keeps the TTree across a worker's partitions; arrays are not held
@@ -474,7 +502,13 @@ def _open_directory(file_path, custom_classes, options):
 
 
 @contextlib.contextmanager
-def _opened_object(file_path, object_path, custom_classes, allow_missing, options):
+def _opened_object(
+    file_path: Any,
+    object_path: str | None,
+    custom_classes: dict[str, Any] | None,
+    allow_missing: bool,
+    options: Mapping[str, Any],
+) -> Iterator[Any]:
     """The object at ``object_path`` (None when ``allow_missing`` and absent); a file opened here
     closes with this context whatever it found, and a given ``TTree``/``RNTuple``'s file stays open.
     """
@@ -489,13 +523,18 @@ def _opened_object(file_path, object_path, custom_classes, allow_missing, option
         )
 
 
-def _selection(leaf):
+def _selection(leaf: str | None) -> str:
     return "the whole TTree" if leaf is None else f"the TBranch {leaf!r}"
 
 
 def _resolve_entries(
-    files, open_files, custom_classes, allow_missing, options, directories
-):
+    files: Sequence[Any],
+    open_files: bool,
+    custom_classes: dict[str, Any] | None,
+    allow_missing: bool,
+    options: Mapping[str, Any],
+    directories: dict[str, uproot.reading.ReadOnlyDirectory],
+) -> list[tuple[Any, str | None, list[Any], _Spellings, Any]]:
     """Every entry of ``files`` as ``(file_path, tree_path, steps, paths, found)``, where
     ``paths`` are the entry's :func:`_spellings` and ``found`` is the
     opened object (a leaf ``TBranch`` included) or ``None`` for a file left unopened; the files
@@ -509,7 +548,7 @@ def _resolve_entries(
     ``/``, which could end in a ``TTree`` or in a ``TBranch``; any other path names a ``TTree``,
     or the first entry's leaf ``TBranch`` when it is the first entry's path. Every entry must select the first entry's
     leaf ``TBranch``, or none when the first names a ``TTree``."""
-    seen_inodes = {}
+    seen_inodes: dict[tuple[int, int], str] = {}
     entries = []
     for given, given_path, *steps in files:
         file_path, _ = _file_and_path(given, given_path)
@@ -517,8 +556,9 @@ def _resolve_entries(
         entries.append((given, given_path, steps, canon))
 
     listed = collections.Counter(canon for *_, canon in entries)
-    first_path = leaf = unset
-    resolved = []
+    first_path: Any = unset
+    leaf: Any = unset
+    resolved: list[tuple[Any, str | None, list[Any], _Spellings, Any]] = []
     for given, given_path, steps, canon in entries:
         file_path, object_path = _file_and_path(given, given_path)
         if isinstance(given, _open_tree_types):
@@ -540,10 +580,10 @@ def _resolve_entries(
         else:
             found = None
         if found is not None:
-            tree, branch = _leaf_to_tree(found)
-            branch = None if branch is None else branch.name
+            tree, branch_obj = _leaf_to_tree(found)
+            branch = None if branch_obj is None else branch_obj.name
             file_path, tree_path = tree.file.file_path, tree.object_path
-        elif object_path == first_path and leaf is not None:
+        elif object_path is not None and object_path == first_path and leaf is not None:
             tree_path, branch = object_path.rpartition("/")[0], leaf
         else:
             tree_path, branch = object_path, None
@@ -559,7 +599,7 @@ def _resolve_entries(
     return resolved
 
 
-def _read_sources(array):
+def _read_sources(array: Any) -> dict[Any, _GraphedTTreeSource]:
     """The ``uproot.graphed`` sources ``array`` reads, as ``{node_id: source}``; its ``Session``
     may hold others."""
     session = array.session
@@ -571,7 +611,7 @@ def _read_sources(array):
     }
 
 
-def _uproot_source(array, what):
+def _uproot_source(array: Any, what: str) -> tuple[Any, _GraphedTTreeSource]:
     """The one ``uproot.graphed`` source ``array`` reads, as ``(node_id, source)``."""
     sources = list(_read_sources(array).items())
     if len(sources) != 1:
@@ -582,7 +622,9 @@ def _uproot_source(array, what):
     return sources[0]
 
 
-def _refuse_backend(have, wanted, *, behavior, where="session="):
+def _refuse_backend(
+    have: Any, wanted: Any, *, behavior: str | None, where: str = "session="
+) -> None:
     """Refuse the Session ``where`` names, on ``have``, for a read recorded on ``wanted``: ``have``
     must be a ``type(wanted)`` and, when ``behavior`` names the read's behavior, carry an equal one
     (``None`` counts as empty)."""
@@ -604,11 +646,11 @@ def _refuse_backend(have, wanted, *, behavior, where="session="):
     )
 
 
-def _taken(session, name):
+def _taken(session: Any, name: str) -> bool:
     return any(session.source_name(nid) == name for nid in session.source_ids())
 
 
-def _refuse_taken(session, name):
+def _refuse_taken(session: Any, name: str) -> None:
     """Refuse recording under a source name ``session`` already has."""
     if _taken(session, name):
         raise ValueError(
@@ -617,7 +659,9 @@ def _refuse_taken(session, name):
         )
 
 
-def _default_names(session, tree_name, source):
+def _default_names(
+    session: Any, tree_name: str, source: _GraphedTTreeSource
+) -> Iterator[str]:
     """The names a read with no ``name=`` tries, the digest last so a first read pays nothing.
     Every taken name has a source, so ``k`` sources leave one of ``k + 1`` names free; ``k`` is
     read live because another thread may add sources between tries.
@@ -631,7 +675,9 @@ def _default_names(session, tree_name, source):
         n += 1
 
 
-def _record_under_default_name(session, tree_name, form, source):
+def _record_under_default_name(
+    session: Any, tree_name: str, form: Any, source: _GraphedTTreeSource
+) -> Any:
     """Record ``source`` under the first of its default names that ``session.source`` accepts,
     which is its own binding on a re-read, so only a first read's name depends on read order.
     """
@@ -646,29 +692,29 @@ def _record_under_default_name(session, tree_name, form, source):
 
 
 def graphed(
-    files,
+    files: Any,
     *,
-    filter_name=no_filter,
-    filter_typename=no_filter,
-    filter_branch=no_filter,
-    recursive=True,
-    full_paths=False,
-    library="ak",
-    ak_add_doc=False,
-    custom_classes=None,
-    allow_missing=False,
-    behavior=None,
-    form_mapping=None,
-    known_base_form=None,
-    backend=None,
-    session=None,
-    name=None,
-    decompression_executor=None,
-    interpretation_executor=None,
-    align_baskets=False,
-    open_files=False,
-    **options,
-):
+    filter_name: Any = no_filter,
+    filter_typename: Any = no_filter,
+    filter_branch: Any = no_filter,
+    recursive: bool = True,
+    full_paths: bool = False,
+    library: str | uproot.interpretation.library.Library = "ak",
+    ak_add_doc: bool | dict[str, str] = False,
+    custom_classes: dict[str, Any] | None = None,
+    allow_missing: bool = False,
+    behavior: dict[Any, Any] | None = None,
+    form_mapping: Any = None,
+    known_base_form: Any = None,
+    backend: Any = None,
+    session: Any = None,
+    name: str | None = None,
+    decompression_executor: Any = None,
+    interpretation_executor: Any = None,
+    align_baskets: bool = False,
+    open_files: bool = False,
+    **options: Any,
+) -> Any:
     """
     Args:
         files: The ``TTree``(s) to read, in any form accepted by :doc:`uproot._dask.dask` (a
@@ -826,7 +872,7 @@ def graphed(
                 and _name_from_object_path([(f, o)])
                 for f, o in (_file_and_path(f, o) for f, o, *_ in files)
             }
-            known = names.pop() if len(names) == 1 else None
+            known = cast("str | None", names.pop()) if len(names) == 1 else None
         if known:
             _refuse_taken(session, known)
 
@@ -848,7 +894,7 @@ def graphed(
         tree_name = _name_from_object_path(file_tree)
         is_rntuple = False  # unknown without opening a file: read whole fields
     else:
-        directories = {}
+        directories: dict[str, uproot.reading.ReadOnlyDirectory] = {}
         try:
             resolved = _resolve_entries(
                 files,
@@ -897,6 +943,7 @@ def graphed(
     )
     mapped = "its form_mapping behavior" if form_mapping is not None else None
     if session is None:
+        checked: str | None
         if backend is not None:
             requested, checked = backend, "the backend='s behavior"
         else:
@@ -946,7 +993,9 @@ def graphed(
     return session.source(name, form=form, data=source)
 
 
-def necessary_columns(array, *, on_fail="raise"):
+def necessary_columns(
+    array: Any, *, on_fail: str = "raise"
+) -> dict[str, frozenset[str]]:
     """The ``TBranches`` each ``uproot.graphed`` source that ``array`` reads needs for it —
     ``graphed``'s buffer projection walked back through the form mapping (metadata-only). Returns
     ``{source_name: frozenset(branch_names)}``."""
@@ -962,16 +1011,16 @@ def necessary_columns(array, *, on_fail="raise"):
 
 
 def graphed_partitions(
-    files,
+    files: Any,
     *,
-    step_size=unset,
-    steps_per_file=unset,
-    open_files=True,
-    align_baskets=False,
-    custom_classes=None,
-    allow_missing=False,
-    **options,
-):
+    step_size: int | str | uproot._util._Unset = unset,
+    steps_per_file: int | uproot._util._Unset = unset,
+    open_files: bool = True,
+    align_baskets: Any = False,
+    custom_classes: dict[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> list[Any]:
     """Partition a uproot dataset into ``graphed.core.Partition`` chunks, for
     ``graphed.aggregate_plan(..., partitions=...)`` or a hand-built ``graphed.core.Plan``.
 
@@ -1018,8 +1067,8 @@ def graphed_partitions(
             "step_size and steps_per_file are mutually exclusive; set only one"
         )
     if have_step_size:
-        uproot._util.check_step_size(step_size)
-    n_steps = int(steps_per_file) if have_steps_per_file else 1
+        uproot._util.check_step_size(cast("int | str", step_size))
+    n_steps = int(cast(int, steps_per_file)) if have_steps_per_file else 1
 
     resolved = uproot._util.regularize_files(files, steps_allowed=False, **options)
     _check_options(options, resolved)
@@ -1027,7 +1076,7 @@ def graphed_partitions(
     real_options = options.copy()
     real_options.setdefault("num_workers", 1)
 
-    partitions = []
+    partitions: list[Any] = []
     for file_path, object_path, *_ in resolved:
         if not open_files:
             partitions.extend(
@@ -1051,9 +1100,9 @@ def graphed_partitions(
                 per = (
                     step_size
                     if uproot._util.isint(step_size)
-                    else obj.num_entries_for(step_size)
+                    else obj.num_entries_for(cast("int | str", step_size))
                 )
-                per = max(1, int(per))
+                per = max(1, int(cast("int | str", per)))
                 bounds = [*range(0, n_entries, per), n_entries]
             else:
                 bounds = [(i * n_entries) // n_steps for i in range(n_steps + 1)]
@@ -1069,7 +1118,7 @@ def graphed_partitions(
                         f"{obj.file.file_path}:{obj.object_path}"
                     )
                 offsets = _basket_offsets([shared], n_entries)
-                bounds = [_snap(bound, offsets) for bound in bounds]
+                bounds = [_snap(bound, cast("list[int]", offsets)) for bound in bounds]
             partitions.extend(
                 graphed.core.Partition(
                     obj.file.file_path, obj.object_path, int(start), int(stop)
@@ -1080,7 +1129,9 @@ def graphed_partitions(
     return partitions
 
 
-def _basket_offsets(offset_lists, n_entries):
+def _basket_offsets(
+    offset_lists: Iterable[Iterable[int]], n_entries: int
+) -> list[int] | None:
     """The sorted intersection of ``offset_lists`` (``common_entry_offsets`` results) with
     ``0`` and ``n_entries`` added; ``None`` when there is nothing to intersect."""
     if not offset_lists:
@@ -1088,7 +1139,7 @@ def _basket_offsets(offset_lists, n_entries):
     return sorted(set.intersection(*map(set, offset_lists)) | {0, n_entries})
 
 
-def _snap(boundary, offsets):
+def _snap(boundary: int, offsets: Sequence[int]) -> int:
     """The offset nearest ``boundary``, the lower on a tie; ``offsets`` is sorted and spans it."""
     i = bisect.bisect_left(offsets, boundary)
     if offsets[i] == boundary:
@@ -1098,8 +1149,13 @@ def _snap(boundary, offsets):
 
 
 def read_graphed_partition(
-    partition, columns, *, tree=None, library="ak", **open_options
-):
+    partition: Any,
+    columns: Iterable[str],
+    *,
+    tree: Any = None,
+    library: str | uproot.interpretation.library.Library = "ak",
+    **open_options: Any,
+) -> Any:
     """Read a ``graphed.core.Partition``'s chunk of ``columns`` from its ROOT file, resolving a
     **blind** partition against the file's actual entry count. A partition with no object path
     (``open_files=False`` over a bare file name) reads the file's single ``TTree`` or ``RNTuple``.
@@ -1119,13 +1175,13 @@ def read_graphed_partition(
     )
 
 
-def _partition_range(partition, n_entries):
+def _partition_range(partition: Any, n_entries: int) -> tuple[int, int]:
     """A partition's concrete ``(entry_start, entry_stop)`` against a tree's entry count."""
     partition = partition.resolve(n_entries)
-    return partition.entry_start, partition.entry_stop
+    return int(partition.entry_start), int(partition.entry_stop)
 
 
-def graphed_head(array, n=5):
+def graphed_head(array: Any, n: int = 5) -> Any:
     """EAGER peek at the first ``n`` rows of a recorded analysis's OUTPUT, reading only the first
     file's leading entries (and only the branches the graph needs) and evaluating the compiled IR
     over them — never the whole dataset. The prefix read grows until ``n`` output rows exist or the

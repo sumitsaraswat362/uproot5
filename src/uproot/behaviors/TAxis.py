@@ -167,7 +167,7 @@ class TAxis:
         """
         Two axes are equal if they have the same type and ``list(self) == list(other)``.
         """
-        if type(self) is not type(other):
+        if type(self) is not type(other) or not isinstance(other, TAxis):
             return False
 
         other_axis = other

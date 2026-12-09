@@ -584,6 +584,7 @@ class HasFields(Mapping[str, Any]):
         # only read columns mentioned in the awkward form
         target_cols: list[str] = []
         container_dict: dict[str, Any] = {}
+        content_dict: dict[int, Any] = {}
         _recursive_find(form, target_cols)
 
         # With GPU interpretation data can be decompressed and deserialized in
@@ -2067,6 +2068,7 @@ def _fill_container_dict(
         def raw_generator() -> Any:
             return content
 
+    VirtualNDArray: Any = None
     if virtual:
         from packaging.version import Version
 

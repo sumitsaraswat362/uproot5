@@ -19,7 +19,7 @@ __lazy_modules__ = {"awkward", "numpy", "threading"}
 
 import struct
 import threading
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
 import awkward
 import numpy
@@ -71,7 +71,7 @@ class AsStrings(uproot.interpretation.Interpretation):
     :doc:`uproot.interpretation.strings.AsStrings`.)
     """
 
-    _forth_codes = {
+    _forth_codes: ClassVar[dict[str, str]] = {
         "1-5": """
             input stream
 

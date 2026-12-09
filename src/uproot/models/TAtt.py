@@ -99,7 +99,11 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
-    member_names = ["fLineColor", "fLineStyle", "fLineWidth"]
+    member_names: typing.ClassVar[list[str]] = [
+        "fLineColor",
+        "fLineStyle",
+        "fLineWidth",
+    ]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -205,7 +209,11 @@ in file {self.file.file_path}"""
             out.insert(where, uproot.serialization.numbytes_version(num_bytes, version))
 
     base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
-    member_names = ["fLineColor", "fLineStyle", "fLineWidth"]
+    member_names: typing.ClassVar[list[str]] = [
+        "fLineColor",
+        "fLineStyle",
+        "fLineWidth",
+    ]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -215,7 +223,10 @@ class Model_TAttLine(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TAttLine``.
     """
 
-    known_versions = {1: Model_TAttLine_v1, 2: Model_TAttLine_v2}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TAttLine_v1,
+        2: Model_TAttLine_v2,
+    }
 
 
 _tattfill1_format1 = struct.Struct(">hh")
@@ -293,7 +304,7 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
-    member_names = ["fFillColor", "fFillStyle"]
+    member_names: typing.ClassVar[list[str]] = ["fFillColor", "fFillStyle"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -392,7 +403,7 @@ in file {self.file.file_path}"""
             out.insert(where, uproot.serialization.numbytes_version(num_bytes, version))
 
     base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
-    member_names = ["fFillColor", "fFillStyle"]
+    member_names: typing.ClassVar[list[str]] = ["fFillColor", "fFillStyle"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -402,7 +413,10 @@ class Model_TAttFill(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TAttFill``.
     """
 
-    known_versions = {1: Model_TAttFill_v1, 2: Model_TAttFill_v2}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TAttFill_v1,
+        2: Model_TAttFill_v2,
+    }
 
 
 _tattmarker2_format1 = struct.Struct(">hhf")
@@ -509,7 +523,11 @@ in file {self.file.file_path}"""
             out.insert(where, uproot.serialization.numbytes_version(num_bytes, version))
 
     base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
-    member_names = ["fMarkerColor", "fMarkerStyle", "fMarkerSize"]
+    member_names: typing.ClassVar[list[str]] = [
+        "fMarkerColor",
+        "fMarkerStyle",
+        "fMarkerSize",
+    ]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -519,7 +537,9 @@ class Model_TAttMarker(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TAttMarker``.
     """
 
-    known_versions = {2: Model_TAttMarker_v2}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        2: Model_TAttMarker_v2
+    }
 
 
 class Model_TAttAxis_v4(uproot.model.VersionedModel):
@@ -717,7 +737,7 @@ in file {self.file.file_path}"""
     _format_memberwise9 = struct.Struct(">h")
     _format_memberwise10 = struct.Struct(">h")
     base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
-    member_names = [
+    member_names: typing.ClassVar[list[str]] = [
         "fNdivisions",
         "fAxisColor",
         "fLabelColor",
@@ -770,7 +790,9 @@ class Model_TAttAxis(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TAttAxis``.
     """
 
-    known_versions = {4: Model_TAttAxis_v4}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        4: Model_TAttAxis_v4
+    }
 
 
 class Model_TAtt3D_v1(uproot.model.VersionedModel):
@@ -884,7 +906,9 @@ class Model_TAtt3D(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TAtt3D``.
     """
 
-    known_versions = {1: Model_TAtt3D_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TAtt3D_v1
+    }
 
 
 uproot.classes["TAttLine"] = Model_TAttLine

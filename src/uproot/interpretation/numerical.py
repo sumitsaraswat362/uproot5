@@ -561,9 +561,10 @@ class TruncatedNumerical(Numerical):
         return "{}({})".format(type(self).__name__, ", ".join(args))
 
     def __eq__(self, other: object) -> bool:
+        if type(self) is not type(other) or not isinstance(other, TruncatedNumerical):
+            return False
         return (
-            type(self) is type(other)
-            and self._low == other._low
+            self._low == other._low
             and self._high == other._high
             and self._num_bits == other._num_bits
             and self._to_dims == other._to_dims

@@ -15,7 +15,7 @@ import struct
 import types
 from collections.abc import KeysView, Mapping, Sequence, ValuesView
 from collections.abc import Set as AbstractSet
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import awkward
 import numpy
@@ -1079,7 +1079,7 @@ class AsVectorLike(AsContainer):
             f"{type(self).__name__}({self._header},{_content_cache_key(self._items)})"
         )
 
-    _form_parameters: dict[str, Any] = {}
+    _form_parameters: ClassVar[dict[str, Any]] = {}
 
     def awkward_form(
         self, file: uproot.reading.ReadOnlyFile, context: MutableMapping[str, Any]
@@ -1380,7 +1380,7 @@ class AsBitSet(AsVectorLike):
         """
         return self._items
 
-    _form_parameters = {"__array__": "bitset"}
+    _form_parameters: ClassVar[dict[str, Any]] = {"__array__": "bitset"}
 
     @property
     def _container_type(self) -> type[Container]:
@@ -1413,7 +1413,7 @@ class AsSet(AsVectorLike):
         """
         return self._items
 
-    _form_parameters = {"__array__": "set"}
+    _form_parameters: ClassVar[dict[str, Any]] = {"__array__": "set"}
 
     @property
     def _container_type(self) -> type[Container]:

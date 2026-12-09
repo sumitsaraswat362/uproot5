@@ -3,26 +3,30 @@ from __future__ import annotations
 __lazy_modules__ = {"numbers", "numpy"}
 
 import numbers
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 import uproot
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
 
 def _as_TGraph(
-    x,
-    y,
-    x_errors=None,
-    y_errors=None,
-    x_errors_low=None,
-    x_errors_high=None,
-    y_errors_low=None,
-    y_errors_high=None,
-    title="",
-    xAxisLabel="",
-    yAxisLabel="",
-    minY=None,
-    maxY=None,
+    x: Any,
+    y: Any,
+    x_errors: Any = None,
+    y_errors: Any = None,
+    x_errors_low: Any = None,
+    x_errors_high: Any = None,
+    y_errors_low: Any = None,
+    y_errors_high: Any = None,
+    title: str = "",
+    xAxisLabel: str = "",
+    yAxisLabel: str = "",
+    minY: Any = None,
+    maxY: Any = None,
     lineColor: int = 602,
     lineStyle: int = 1,
     lineWidth: int = 1,
@@ -31,7 +35,7 @@ def _as_TGraph(
     markerColor: int = 1,
     markerStyle: int = 1,
     markerSize: float = 1.0,
-):
+) -> Any:
     """
     Args:
         x (1D numpy.ndarray): x values of TGraph (length of x and y has to be the same).
@@ -171,7 +175,7 @@ def _as_TGraph(
         maxY if maxY is not None else new_maxY + 0.1 * (new_maxY - new_minY)
     )  # by default graph line wont touch the edge of the chart
 
-    returned_TGraph = tGraph
+    returned_TGraph: Any = tGraph
 
     if tgraph_type == "TGraphErrors":
         if not (len(x_errors) == len(y_errors) == len(x)):
@@ -208,19 +212,19 @@ def _as_TGraph(
 
 
 def as_TGraph(
-    df,
-    title="",
-    xAxisLabel="",
-    yAxisLabel="",
-    minY=None,
-    maxY=None,
+    df: Mapping[str, Any],
+    title: str = "",
+    xAxisLabel: str = "",
+    yAxisLabel: str = "",
+    minY: Any = None,
+    maxY: Any = None,
     lineColor: int = 602,
     lineStyle: int = 1,
     lineWidth: int = 1,
     markerColor: int = 1,
     markerStyle: int = 1,
     markerSize: float = 1.0,
-):
+) -> Any:
     """
     Args:
         df (DataFrame or and dict like object): DataFrame object with column names as follows:

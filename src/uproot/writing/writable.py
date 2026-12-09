@@ -27,7 +27,6 @@ __lazy_modules__ = {
     "pathlib",
     "queue",
     "struct",
-    "typing",
     "uproot.deserialization",
     "uproot.exceptions",
     "uproot.model",
@@ -46,9 +45,15 @@ import queue
 import struct
 import sys
 import uuid
-from collections.abc import Mapping, MutableMapping
+from collections.abc import (
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    MutableMapping,
+)
 from pathlib import Path
-from typing import IO
+from typing import IO, TYPE_CHECKING, Any, cast
 
 import awkward
 import numpy
@@ -59,6 +64,7 @@ import uproot.deserialization
 import uproot.exceptions
 import uproot.model
 import uproot.models.TObjString
+import uproot.reading
 import uproot.sink.file
 import uproot.writing._cascade
 import uproot.writing._cascadentuple
@@ -66,8 +72,15 @@ import uproot.writing._cascadetree
 import uproot.writing.identify
 from uproot._util import no_filter, no_rename
 
+if TYPE_CHECKING:
+    import types
+    from typing import Self
+    from uuid import UUID
 
-def create(file_path: str | Path | IO, **options):
+    import numpy.typing as npt
+
+
+def create(file_path: str | Path | IO[Any], **options: Any) -> WritableDirectory:
     """
     Args:
         file_path (str, ``pathlib.Path`` or file-like object): The filesystem path of the
@@ -101,7 +114,7 @@ def create(file_path: str | Path | IO, **options):
     return _create_or_recreate(file_path, "create", options)
 
 
-def recreate(file_path: str | Path | IO, **options):
+def recreate(file_path: str | Path | IO[Any], **options: Any) -> WritableDirectory:
     """
     Args:
         file_path (str, ``pathlib.Path`` or file-like object): The filesystem path of the
@@ -135,20 +148,26 @@ def recreate(file_path: str | Path | IO, **options):
     return _create_or_recreate(file_path, "recreate", options)
 
 
-def _create_or_recreate(file_path, mode, options):
-    file_path = uproot._util.regularize_path(file_path)
-    compression = options.pop("compression", create.defaults["compression"])
+def _create_or_recreate(
+    file_path: str | Path | IO[Any], mode: str, options: dict[str, Any]
+) -> WritableDirectory:
+    regularized_path = cast(
+        "str | Path | IO[Any]", uproot._util.regularize_path(file_path)
+    )
+    compression = options.pop("compression", create.defaults["compression"])  # type: ignore[attr-defined]
     initial_directory_bytes = options.pop(
-        "initial_directory_bytes", create.defaults["initial_directory_bytes"]
+        "initial_directory_bytes",
+        create.defaults["initial_directory_bytes"],  # type: ignore[attr-defined]
     )
     initial_streamers_bytes = options.pop(
-        "initial_streamers_bytes", create.defaults["initial_streamers_bytes"]
+        "initial_streamers_bytes",
+        create.defaults["initial_streamers_bytes"],  # type: ignore[attr-defined]
     )
-    uuid_function = options.pop("uuid_function", create.defaults["uuid_function"])
+    uuid_function = options.pop("uuid_function", create.defaults["uuid_function"])  # type: ignore[attr-defined]
     # before opening the sink, which may truncate an existing file
     storage_options = _storage_options(options, "uproot.create or uproot.recreate")
 
-    sink = uproot.sink.file.FileSink(file_path, mode=mode, **storage_options)
+    sink = uproot.sink.file.FileSink(regularized_path, mode=mode, **storage_options)
     cascading = uproot.writing._cascade.create_empty(
         sink,
         compression,
@@ -161,7 +180,7 @@ def _create_or_recreate(file_path, mode, options):
     ).root_directory
 
 
-def update(file_path: str | Path | IO, **options):
+def update(file_path: str | Path | IO[Any], **options: Any) -> WritableDirectory:
     """
     Args:
         file_path (str, ``pathlib.Path`` or file-like object): The filesystem path of the
@@ -189,14 +208,17 @@ def update(file_path: str | Path | IO, **options):
     Additional options are passed as ``storage_options`` to the fsspec filesystem
     """
 
-    file_path = uproot._util.regularize_path(file_path)
-    initial_directory_bytes = options.pop(
-        "initial_directory_bytes", create.defaults["initial_directory_bytes"]
+    regularized_path = cast(
+        "str | Path | IO[Any]", uproot._util.regularize_path(file_path)
     )
-    uuid_function = options.pop("uuid_function", create.defaults["uuid_function"])
+    initial_directory_bytes = options.pop(
+        "initial_directory_bytes",
+        create.defaults["initial_directory_bytes"],  # type: ignore[attr-defined]
+    )
+    uuid_function = options.pop("uuid_function", create.defaults["uuid_function"])  # type: ignore[attr-defined]
     storage_options = _storage_options(options, "uproot.update")
 
-    sink = uproot.sink.file.FileSink(file_path, mode="update", **storage_options)
+    sink = uproot.sink.file.FileSink(regularized_path, mode="update", **storage_options)
     cascading = uproot.writing._cascade.update_existing(
         sink,
         initial_directory_bytes,
@@ -207,7 +229,7 @@ def update(file_path: str | Path | IO, **options):
     ).root_directory
 
 
-def _storage_options(options, function_name):
+def _storage_options(options: dict[str, Any], function_name: str) -> dict[str, Any]:
     """
     The options left after removing the ones uproot knows are passed as
     ``storage_options`` to the fsspec filesystem.
@@ -220,7 +242,12 @@ def _storage_options(options, function_name):
     for name in options:
         # a cutoff above the default 0.6, which would reject real fsspec options
         # such as session or compresslevel for resembling compression
-        matches = difflib.get_close_matches(name, create.defaults, n=1, cutoff=0.8)
+        matches = difflib.get_close_matches(
+            name,
+            create.defaults,  # type: ignore[attr-defined]
+            n=1,
+            cutoff=0.8,
+        )
         if matches and matches[0] != name:
             mistaken.append(f"{name!r} (did you mean {matches[0]!r}?)")
         elif matches:
@@ -232,14 +259,14 @@ def _storage_options(options, function_name):
     return options
 
 
-create.defaults = {
+cast(Any, create).defaults = {
     "compression": uproot.compression.ZLIB(1),
     "initial_directory_bytes": 256,
     "initial_streamers_bytes": 1024,  # 256,
     "uuid_function": uuid.uuid1,
 }
-recreate.defaults = create.defaults
-update.defaults = create.defaults
+cast(Any, recreate).defaults = cast(Any, create).defaults
+cast(Any, update).defaults = cast(Any, create).defaults
 
 
 class WritableFile(uproot.reading.CommonFileMethods):
@@ -259,23 +286,32 @@ class WritableFile(uproot.reading.CommonFileMethods):
     accessed through a :doc:`uproot.writing.writable.WritableDirectory`.
     """
 
-    def __init__(self, sink, cascading, initial_directory_bytes, uuid_function):
+    def __init__(
+        self,
+        sink: uproot.sink.file.FileSink,
+        cascading: uproot.writing._cascade.CascadingFile,
+        initial_directory_bytes: int,
+        uuid_function: Callable[[], UUID],
+    ) -> None:
         self._sink = sink
         self._cascading = cascading
         self._initial_directory_bytes = initial_directory_bytes
         self._uuid_function = uuid_function
 
-        self._file_path = sink.file_path
+        self._file_path: str | None = (
+            str(sink.file_path) if sink.file_path is not None else None
+        )
         self._fVersion = self._cascading.fileheader.version
         self._fBEGIN = self._cascading.fileheader.begin
+        assert self._cascading.fileheader.begin_num_bytes is not None
         self._fNbytesName = self._cascading.fileheader.begin_num_bytes
         self._fUUID = self._cascading.fileheader.uuid.bytes
 
-        self._trees = {}
-        self._ntuples = {}
-        self._tree_basket_seeks_cache = None
+        self._trees: dict[int, WritableTree] = {}
+        self._ntuples: dict[int, WritableNTuple] = {}
+        self._tree_basket_seeks_cache: dict[tuple[Any, ...], set[int]] | None = None
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<WritableFile {self.file_path!r} at 0x{id(self):012x}>"
 
     @property
@@ -295,22 +331,22 @@ class WritableFile(uproot.reading.CommonFileMethods):
         return self._initial_directory_bytes
 
     @initial_directory_bytes.setter
-    def initial_directory_bytes(self, value):
+    def initial_directory_bytes(self, value: int) -> None:
         self._initial_directory_bytes = value
 
     @property
-    def uuid_function(self):
+    def uuid_function(self) -> Callable[[], UUID]:
         """
         The function used to create the file's UUID and/or any directory's UUID.
         """
         return self._uuid_function
 
     @uuid_function.setter
-    def uuid_function(self, value):
+    def uuid_function(self, value: Callable[[], UUID]) -> None:
         self._uuid_function = value
 
     @property
-    def options(self):
+    def options(self) -> dict[str, Any]:
         """
         The options passed to :doc:`uproot.writing.writable.create`,
         :doc:`uproot.writing.writable.recreate`, or :doc:`uproot.writing.writable.update`
@@ -328,7 +364,7 @@ class WritableFile(uproot.reading.CommonFileMethods):
         """
         return self._cascading.fileheader.big
 
-    @property
+    @property  # type: ignore[override]
     def compression(self) -> uproot.compression.Compression | None:
         """
         Compression algorithm and level (:doc:`uproot.compression.Compression` or None)
@@ -342,7 +378,7 @@ class WritableFile(uproot.reading.CommonFileMethods):
         return self._cascading.fileheader.compression
 
     @compression.setter
-    def compression(self, value):
+    def compression(self, value: uproot.compression.Compression | None) -> None:
         if value is None or isinstance(value, uproot.compression.Compression):
             self._cascading.fileheader.compression = value
             self._cascading.fileheader.write(self._sink)
@@ -353,11 +389,12 @@ class WritableFile(uproot.reading.CommonFileMethods):
             )
 
     @property
-    def fSeekFree(self):
+    def fSeekFree(self) -> int:
         """
         The seek point (int) to the ``TFree`` data, for managing empty spaces
         in a ROOT file (filesystem-like fragmentation).
         """
+        assert self._cascading.fileheader.free_location is not None
         return self._cascading.fileheader.free_location
 
     @property
@@ -366,6 +403,7 @@ class WritableFile(uproot.reading.CommonFileMethods):
         The number of bytes in the ``TFree`` data, for managing empty spaces
         in a ROOT file (filesystem-like fragmentation).
         """
+        assert self._cascading.fileheader.free_num_bytes is not None
         return self._cascading.fileheader.free_num_bytes
 
     @property
@@ -374,6 +412,7 @@ class WritableFile(uproot.reading.CommonFileMethods):
         The number of objects in the ``TFree`` data, for managing empty spaces
         in a ROOT file (filesystem-like fragmentation).
         """
+        assert self._cascading.fileheader.free_num_slices is not None
         return self._cascading.fileheader.free_num_slices + 1
 
     @property
@@ -385,7 +424,7 @@ class WritableFile(uproot.reading.CommonFileMethods):
         return 8 if self._cascading.fileheader.big else 4
 
     @property
-    def fCompress(self):
+    def fCompress(self) -> int:
         """
         Compression algorithm and level (as an integer code) for new objects added
         to the file.
@@ -401,11 +440,12 @@ class WritableFile(uproot.reading.CommonFileMethods):
             return self._cascading.fileheader.compression.code
 
     @property
-    def fSeekInfo(self):
+    def fSeekInfo(self) -> int:
         """
         The seek point (int) to the ``TStreamerInfo`` data, where
         TStreamerInfo records are located.
         """
+        assert self._cascading.fileheader.info_location is not None
         return self._cascading.fileheader.info_location
 
     @property
@@ -414,10 +454,11 @@ class WritableFile(uproot.reading.CommonFileMethods):
         The number of bytes in the ``TStreamerInfo`` data, where
         TStreamerInfo records are located.
         """
+        assert self._cascading.fileheader.info_num_bytes is not None
         return self._cascading.fileheader.info_num_bytes
 
     @property
-    def uuid(self):
+    def uuid(self) -> UUID:
         """
         The unique identifier (UUID) of the ROOT file expressed as a Python
         ``uuid.UUID`` object.
@@ -425,13 +466,19 @@ class WritableFile(uproot.reading.CommonFileMethods):
         return self._cascading.fileheader.uuid
 
     @property
-    def root_directory(self):
+    def root_directory(self) -> WritableDirectory:
         """
         The root (first) directory in the file as a :doc:`uproot.writing.writable.WritableDirectory`.
         """
         return WritableDirectory((), self, self._cascading.rootdirectory)
 
-    def update_streamers(self, streamers):
+    def update_streamers(
+        self,
+        streamers: Iterable[
+            uproot.streamers.Model_TStreamerInfo
+            | uproot.writing._cascade.RawStreamerInfo
+        ],
+    ) -> None:
         """
         Overwrite the TStreamerInfo in this file with a new list of :doc:`uproot.streamers.Model_TStreamerInfo`
         or :doc:`uproot.writable._cascade.RawStreamerInfo`.
@@ -445,7 +492,7 @@ class WritableFile(uproot.reading.CommonFileMethods):
         """
         return self._file_path
 
-    def close(self):
+    def close(self) -> None:
         """
         Explicitly close the file.
 
@@ -469,46 +516,58 @@ class WritableFile(uproot.reading.CommonFileMethods):
         """
         return self._sink.closed
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         self._sink.__enter__()
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: types.TracebackType | None,
+    ) -> None:
         self._sink.__exit__(exception_type, exception_value, traceback)
 
-    def _new_tree(self, tree):
+    def _new_tree(self, tree: WritableTree) -> None:
+        assert tree._cascading.key is not None
+        assert tree._cascading.key.seek_location is not None
         self._trees[tree._cascading.key.seek_location] = tree
         self._invalidate_tree_basket_seeks_cache()
 
-    def _new_ntuple(self, ntuple):
+    def _new_ntuple(self, ntuple: WritableNTuple) -> None:
+        assert ntuple._cascading.key is not None
+        assert ntuple._cascading.key.seek_location is not None
         self._ntuples[ntuple._cascading.key.seek_location] = ntuple
 
-    def _has_tree(self, loc):
+    def _has_tree(self, loc: int) -> bool:
         return loc in self._trees
 
-    def _get_tree(self, loc):
+    def _get_tree(self, loc: int) -> WritableTree:
         return self._trees[loc]
 
-    def _has_ntuple(self, loc):
+    def _has_ntuple(self, loc: int) -> bool:
         return loc in self._ntuples
 
-    def _get_ntuple(self, loc):
+    def _get_ntuple(self, loc: int) -> WritableNTuple:
         return self._ntuples[loc]
 
-    def _move_tree(self, oldloc, newloc):
+    def _move_tree(self, oldloc: int, newloc: int) -> None:
         tree = self._trees[oldloc]
         del self._trees[oldloc]
         self._trees[newloc] = tree
         self._invalidate_tree_basket_seeks_cache()
 
-    def _invalidate_tree_basket_seeks_cache(self):
+    def _invalidate_tree_basket_seeks_cache(self) -> None:
         self._tree_basket_seeks_cache = None
 
     def _get_surviving_tree_basket_seeks(
-        self, streamers, exclude_dir_path, exclude_key
-    ):
+        self,
+        streamers: Any,
+        exclude_dir_path: tuple[str, ...],
+        exclude_key: uproot.writing._cascade.Key,
+    ) -> set[int]:
         if self._tree_basket_seeks_cache is None:
-            cache = {}
+            cache: dict[tuple[Any, ...], set[int]] = {}
             for d, other_key in _iter_all_keys(self):
                 if _is_ttree_classname(other_key.classname.string, streamers):
                     cache_id = (
@@ -528,13 +587,18 @@ class WritableFile(uproot.reading.CommonFileMethods):
             exclude_key.cycle,
             exclude_key.seek_location,
         )
-        surviving = set()
+        surviving: set[int] = set()
         for cid, seeks in self._tree_basket_seeks_cache.items():
             if cid != exclude_id:
                 surviving.update(seeks)
         return surviving
 
-    def _read_key(self, key, parent=None, minimal_ttree_metadata=False):
+    def _read_key(
+        self,
+        key: uproot.writing._cascade.Key,
+        parent: Any = None,
+        minimal_ttree_metadata: bool = False,
+    ) -> Any:
         """
         Deserializes the object at ``key`` (anything with ``seek_location``,
         ``num_bytes`` and ``compressed_bytes``) from the sink, with
@@ -542,32 +606,45 @@ class WritableFile(uproot.reading.CommonFileMethods):
         whole file isn't read into memory.
         """
         readforupdate = self._read_for_update()
-        readforupdate.options["minimal_ttree_metadata"] = minimal_ttree_metadata
+        cast(Any, readforupdate).options[
+            "minimal_ttree_metadata"
+        ] = minimal_ttree_metadata
 
+        assert key.seek_location is not None
+        assert key.compressed_bytes is not None
         raw_bytes = self._sink.read(
             key.seek_location,
             key.num_bytes + key.compressed_bytes,
         )
         chunk = uproot.source.chunk.Chunk.wrap(
-            readforupdate, raw_bytes, start=key.seek_location
+            cast(uproot.source.chunk.Source, readforupdate),
+            raw_bytes,
+            start=key.seek_location,
         )
         cursor = uproot.source.cursor.Cursor(key.seek_location, origin=key.num_bytes)
         readonlykey = uproot.reading.ReadOnlyKey(
-            chunk, cursor, {}, readforupdate, parent, read_strings=True
+            chunk,
+            cursor,
+            {},
+            cast(uproot.reading.ReadOnlyFile, readforupdate),
+            parent,
+            read_strings=True,
         )
         return readonlykey.get()
 
-    def _read_for_update(self):
+    def _read_for_update(self) -> uproot.writing._cascade._ReadForUpdate:
         self._sink.flush()
 
-        def get_chunk(start, stop):
+        def get_chunk(start: int, stop: int) -> uproot.source.chunk.Chunk:
             raw_bytes = self._sink.read(start, stop - start)
-            return uproot.source.chunk.Chunk.wrap(out, raw_bytes, start=start)
+            return uproot.source.chunk.Chunk.wrap(
+                cast(uproot.source.chunk.Source, out), raw_bytes, start=start
+            )
 
         out = uproot.writing._cascade._ReadForUpdate(
             self.file_path, self.uuid, get_chunk, self._cascading.tlist_of_streamers
         )
-        out.options = dict(uproot.reading.open.defaults)
+        cast(Any, out).options = dict(uproot.reading.open.defaults)
         return out
 
 
@@ -576,7 +653,7 @@ _KNOWN_TTREE_CLASSES = frozenset(
 )
 
 
-def _is_ttree_classname(classname, streamers=None):
+def _is_ttree_classname(classname: str, streamers: Any = None) -> bool:
     if classname == "TTree" or classname in _KNOWN_TTREE_CLASSES:
         return True
     if not streamers:
@@ -605,7 +682,9 @@ def _is_ttree_classname(classname, streamers=None):
     return False
 
 
-def _iter_all_keys(file_obj):
+def _iter_all_keys(
+    file_obj: WritableFile,
+) -> Iterator[tuple[WritableDirectory, uproot.writing._cascade.Key]]:
     dirs = [file_obj.root_directory]
     while dirs:
         d = dirs.pop()
@@ -615,8 +694,8 @@ def _iter_all_keys(file_obj):
             dirs.append(d._subdir(dk))
 
 
-def _collect_tree_basket_ranges(tree):
-    ranges = []
+def _collect_tree_basket_ranges(tree: Any) -> list[tuple[int, int]]:
+    ranges: list[tuple[int, int]] = []
     try:
         if not tree.has_member("fBranches"):
             return ranges
@@ -651,7 +730,9 @@ def _collect_tree_basket_ranges(tree):
     return ranges
 
 
-def _validate_basket_key(sink, seek, nbytes):
+def _validate_basket_key(
+    sink: uproot.sink.file.FileSink, seek: int, nbytes: int
+) -> bool:
     try:
         raw_prefix = sink.read(seek, 6, insist=False)
         if len(raw_prefix) < 6:
@@ -679,7 +760,7 @@ def _validate_basket_key(sink, seek, nbytes):
         return False
 
 
-class WritableDirectory(MutableMapping):
+class WritableDirectory(MutableMapping[str, Any]):
     """
     Args:
         path (tuple of str): Path of directory names to this subdirectory; ``()`` for
@@ -750,19 +831,24 @@ class WritableDirectory(MutableMapping):
     Writing a TTree requires the :ref:`uproot.writing.writable.WritableDirectory.mktree` method.
     """
 
-    def __init__(self, path, file, cascading):
+    def __init__(
+        self,
+        path: tuple[str, ...],
+        file: WritableFile,
+        cascading: uproot.writing._cascade.Directory,
+    ) -> None:
         self._path = path
         self._file = file
         self._cascading = cascading
-        self._subdirs = {}
+        self._subdirs: dict[str, WritableDirectory] = {}
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<WritableDirectory {} at 0x{:012x}>".format(
             repr("/" + "/".join(self._path)), id(self)
         )
 
     @property
-    def path(self):
+    def path(self) -> tuple[str, ...]:
         """
         Path of directory names to this subdirectory as a tuple of strings; e.g. ``()``
         for the root (first) directory.
@@ -770,7 +856,7 @@ class WritableDirectory(MutableMapping):
         return self._path
 
     @property
-    def object_path(self):
+    def object_path(self) -> str:
         """
         Path of directory names to this subdirectory as a single string, delimited
         by slashes.
@@ -778,21 +864,21 @@ class WritableDirectory(MutableMapping):
         return "/".join(("", *self._path, "")).replace("//", "/")
 
     @property
-    def file_path(self):
+    def file_path(self) -> str | None:
         """
         Filesystem path of the open file, or None if using a file-like object.
         """
         return self._file.file_path
 
     @property
-    def file(self):
+    def file(self) -> WritableFile:
         """
         Handle to the :doc:`uproot.writing.writable.WritableDirectory` in which
         this directory can be found.
         """
         return self._file
 
-    def close(self):
+    def close(self) -> None:
         """
         Explicitly close the file.
 
@@ -816,15 +902,20 @@ class WritableDirectory(MutableMapping):
         """
         return self._file.closed
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         self._file.sink.__enter__()
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: types.TracebackType | None,
+    ) -> None:
         self._file.sink.__exit__(exception_type, exception_value, traceback)
 
     @property
-    def compression(self):
+    def compression(self) -> uproot.compression.Compression | None:
         """
         Compression algorithm and level (:doc:`uproot.compression.Compression` or None)
         for new objects added to the file.
@@ -835,16 +926,16 @@ class WritableDirectory(MutableMapping):
         return self._file.compression
 
     @compression.setter
-    def compression(self, value):
+    def compression(self, value: uproot.compression.Compression | None) -> None:
         self._file.compression = value
 
-    def __len__(self):
+    def __len__(self) -> int:
         return self._cascading.data.num_keys + sum(
             len(self._subdir(x)) for x in self._cascading.data.dir_keys
         )
 
-    def __contains__(self, where):
-        if self._cascading.data.haskey(where):
+    def __contains__(self, where: object) -> bool:
+        if isinstance(where, str) and self._cascading.data.haskey(where):
             return True
         if isinstance(where, str) and (";" in where or "/" in where):
             items = [item for item in where.split("/") if item != ""]
@@ -862,25 +953,27 @@ class WritableDirectory(MutableMapping):
                 and step._cascading.data.get_key(*_parse_name_cycle(items[-1]))
                 is not None
             )
-        return any(where in self._subdir(x) for x in self._cascading.data.dir_keys)
+        return isinstance(where, str) and any(
+            where in self._subdir(x) for x in self._cascading.data.dir_keys
+        )
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         return self.iterkeys()
 
-    def _ipython_key_completions_(self):
+    def _ipython_key_completions_(self) -> Iterator[str]:
         """
         Supports key-completion in an IPython or Jupyter kernel.
         """
         return self.iterkeys()
 
-    def keys(
+    def keys(  # type: ignore[override]
         self,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: Any = no_filter,
+        filter_classname: Any = no_filter,
+    ) -> list[str]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -906,13 +999,13 @@ class WritableDirectory(MutableMapping):
             )
         )
 
-    def values(
+    def values(  # type: ignore[override]
         self,
         *,
-        recursive=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        filter_name: Any = no_filter,
+        filter_classname: Any = no_filter,
+    ) -> list[Any]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -937,14 +1030,14 @@ class WritableDirectory(MutableMapping):
             )
         )
 
-    def items(
+    def items(  # type: ignore[override]
         self,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: Any = no_filter,
+        filter_classname: Any = no_filter,
+    ) -> list[tuple[str, Any]]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -974,11 +1067,11 @@ class WritableDirectory(MutableMapping):
     def classnames(
         self,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: Any = no_filter,
+        filter_classname: Any = no_filter,
+    ) -> dict[str, str]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1007,11 +1100,11 @@ class WritableDirectory(MutableMapping):
     def iterkeys(
         self,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: Any = no_filter,
+        filter_classname: Any = no_filter,
+    ) -> Iterator[str]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1039,10 +1132,10 @@ class WritableDirectory(MutableMapping):
     def itervalues(
         self,
         *,
-        recursive=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        filter_name: Any = no_filter,
+        filter_classname: Any = no_filter,
+    ) -> Iterator[Any]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1072,11 +1165,11 @@ class WritableDirectory(MutableMapping):
     def iteritems(
         self,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: Any = no_filter,
+        filter_classname: Any = no_filter,
+    ) -> Iterator[tuple[str, Any]]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1105,11 +1198,11 @@ class WritableDirectory(MutableMapping):
     def iterclassnames(
         self,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: Any = no_filter,
+        filter_classname: Any = no_filter,
+    ) -> Iterator[tuple[str, str]]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1136,13 +1229,13 @@ class WritableDirectory(MutableMapping):
 
     def _iter(
         self,
-        what,
+        what: str,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: Any = no_filter,
+        filter_classname: Any = no_filter,
+    ) -> Iterator[Any]:
         """
         Private generator shared by ``iterkeys``, ``iteritems``, and
         ``iterclassnames``, like :ref:`uproot.reading.ReadOnlyDirectory._iter`.
@@ -1157,7 +1250,7 @@ class WritableDirectory(MutableMapping):
         if not cycle:
             # without cycle numbers, a name stands for its highest cycle, as in
             # self[name], so the cycles of each name are visited from the highest
-            order = {}
+            order: dict[str, int] = {}
             for keyname, _, _ in triples:
                 order.setdefault(keyname, len(order))
             triples = sorted(triples, key=lambda t: (order[t[0]], -t[1]))
@@ -1185,6 +1278,7 @@ class WritableDirectory(MutableMapping):
                     filter_name=no_filter,
                     filter_classname=filter_classname,
                 ):
+                    v: Any = None
                     if what == "keys":
                         k1 = sub
                     else:
@@ -1200,10 +1294,11 @@ class WritableDirectory(MutableMapping):
                         else:
                             yield k2, v
 
-    def _get_del_search(self, where, isget):
+    def _get_del_search(self, where: str, isget: bool) -> Any:
         if "/" in where or ":" in where:
             items = where.split("/")
-            step = last = self
+            step: Any = self
+            last: Any = self
             last_item = max(
                 (i for i, item in enumerate(items) if item != ""), default=None
             )
@@ -1254,22 +1349,22 @@ class WritableDirectory(MutableMapping):
             else:
                 return self._del(item, cycle)
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: str) -> Any:
         if self._file.sink.closed:
             raise ValueError("cannot get data from a closed file")
         return self._get_del_search(where, True)
 
-    def __setitem__(self, where, what):
+    def __setitem__(self, where: str, what: Any) -> None:
         if self._file.sink.closed:
             raise ValueError("cannot write data to a closed file")
         self.update({where: what})
 
-    def __delitem__(self, where):
+    def __delitem__(self, where: str) -> None:
         if self._file.sink.closed:
             raise ValueError("cannot delete data from a closed file")
-        return self._get_del_search(where, False)
+        self._get_del_search(where, False)
 
-    def _get(self, name, cycle):
+    def _get(self, name: str, cycle: int | None) -> Any:
         key = self._cascading.data.get_key(name, cycle)
         if key is None:
             raise uproot.exceptions.KeyInFileError(
@@ -1284,12 +1379,14 @@ class WritableDirectory(MutableMapping):
             return self._subdir(key)
 
         elif key.classname.string == "TTree":
+            assert key.seek_location is not None
             if self._file._has_tree(key.seek_location):
                 return self._file._get_tree(key.seek_location)
             else:
                 # load existing TTree and reconstruct cascade
                 return self._load_existing_ttree(key)
         elif key.classname.string == "ROOT::RNTuple":
+            assert key.seek_location is not None
             if self._file._has_ntuple(key.seek_location):
                 return self._file._get_ntuple(key.seek_location)
             else:
@@ -1298,7 +1395,7 @@ class WritableDirectory(MutableMapping):
         else:
             return self._file._read_key(key, self)
 
-    def _load_existing_ttree(self, key):
+    def _load_existing_ttree(self, key: uproot.writing._cascade.Key) -> WritableTree:
         """
         Loads an existing TTree from disk and reconstructs a writable
         :doc:`uproot.writing.writable.WritableTree` object with a proper
@@ -1552,10 +1649,11 @@ class WritableDirectory(MutableMapping):
 
         path = (*self._path, name)
         writable_tree = WritableTree(path, self._file, casc)
+        assert key.seek_location is not None
         self._file._trees[key.seek_location] = writable_tree
         return writable_tree
 
-    def _read_ntuple_envelope(self, key):
+    def _read_ntuple_envelope(self, key: uproot.writing._cascade.Key) -> Any:
         """
         Deserializes the RNTuple envelope object at `key`, using
         :doc:`uproot.writing._cascade._ReadForUpdate` to avoid loading the
@@ -1578,22 +1676,31 @@ class WritableDirectory(MutableMapping):
         """
         readforupdate = self._file._read_for_update()
 
+        assert key.seek_location is not None
+        assert key.compressed_bytes is not None
         raw_bytes = self._file.sink.read(
             key.seek_location,
             key.num_bytes + key.compressed_bytes,
         )
         chunk = uproot.source.chunk.Chunk.wrap(
-            readforupdate, raw_bytes, start=key.seek_location
+            cast(uproot.source.chunk.Source, readforupdate),
+            raw_bytes,
+            start=key.seek_location,
         )
         cursor = uproot.source.cursor.Cursor(key.seek_location, origin=key.num_bytes)
         readonlykey = uproot.reading.ReadOnlyKey(
-            chunk, cursor, {}, readforupdate, self, read_strings=True
+            chunk,
+            cursor,
+            {},
+            cast(uproot.reading.ReadOnlyFile, readforupdate),
+            self,
+            read_strings=True,
         )
         existing = readonlykey.get()
         _ = existing.keys()
         return existing
 
-    def _load_existing_ntuple(self, key):
+    def _load_existing_ntuple(self, key: uproot.writing._cascade.Key) -> WritableNTuple:
         """
         Loads an existing RNTuple from disk, registering a new writable
         :doc:`uproot.writing.writable.WritableNTuple` handle to it.
@@ -1611,7 +1718,9 @@ class WritableDirectory(MutableMapping):
         self._file._new_ntuple(writable_ntuple)
         return writable_ntuple
 
-    def _load_ntuple_cascading(self, key):
+    def _load_ntuple_cascading(
+        self, key: uproot.writing._cascade.Key
+    ) -> tuple[uproot.writing._cascadentuple.NTuple, str | None]:
         """
         Loads an existing RNTuple from disk and reconstructs a writable
         :doc:`uproot.writing.writable.WritableNTuple` object from it.
@@ -1651,6 +1760,7 @@ class WritableDirectory(MutableMapping):
                 "read it"
             )
         am = existing._ntuple.all_members
+        assert key.seek_location is not None
         anchor_location = key.seek_location + key.num_bytes
         num_entries = existing.num_entries
         existing_footer = existing._footer
@@ -1776,7 +1886,7 @@ class WritableDirectory(MutableMapping):
         )
         # recover per-column element counts from existing page lists
         # for jagged fields, data columns advance by elements not entries
-        column_counts = []
+        column_counts: list[int] = []
         for cg_idx, _cg in enumerate(existing_footer.cluster_group_records):
             ple = existing_page_list_envelopes[cg_idx]
             if not column_counts:
@@ -1800,7 +1910,7 @@ class WritableDirectory(MutableMapping):
 
         return ntuple_cascading, _column_encoding_error
 
-    def _del(self, name, cycle):
+    def _del(self, name: str, cycle: int | None) -> None:
         key = self._cascading.data.get_key(name, cycle)
         if key is None:
             raise uproot.exceptions.KeyInFileError(
@@ -1810,9 +1920,10 @@ class WritableDirectory(MutableMapping):
                 file_path=self.file_path,
                 object_path=self.object_path,
             )
+        assert key.seek_location is not None
         key_range = (
             key.seek_location,
-            key.seek_location + key.num_bytes + key.compressed_bytes,
+            key.seek_location + key.num_bytes + (key.compressed_bytes or 0),
         )
         ranges_to_free = []
         streamers = self._file._cascading.tlist_of_streamers
@@ -1865,10 +1976,11 @@ class WritableDirectory(MutableMapping):
         self._cascading.header.modified_on = datetime.datetime.now()
 
         self._cascading.write(self._file.sink)
+        assert self._cascading.freesegments.fileheader.end is not None
         self._file.sink.set_file_length(self._cascading.freesegments.fileheader.end)
         self._file.sink.flush()
 
-    def _subdir(self, key):
+    def _subdir(self, key: uproot.writing._cascade.Key) -> WritableDirectory:
         name = key.name.string
 
         if name in self._subdirs:
@@ -1885,6 +1997,7 @@ class WritableDirectory(MutableMapping):
                     break
 
         if name not in self._subdirs:
+            assert key.seek_location is not None
             raw_bytes = self._file.sink.read(
                 key.seek_location,
                 key.num_bytes + uproot.reading._directory_format_big.size + 18,
@@ -1956,6 +2069,7 @@ class WritableDirectory(MutableMapping):
 
                 subdirectory.write(self._file.sink)
 
+                assert self._cascading.freesegments.fileheader.end is not None
                 self._file.sink.set_file_length(
                     self._cascading.freesegments.fileheader.end
                 )
@@ -1966,6 +2080,8 @@ class WritableDirectory(MutableMapping):
                 )
 
             else:
+                assert directory_header.data_location is not None
+                assert directory_header.data_num_bytes is not None
                 raw_bytes = self._file.sink.read(
                     directory_header.data_location, directory_header.data_num_bytes
                 )
@@ -1994,7 +2110,9 @@ class WritableDirectory(MutableMapping):
 
         return self._subdirs[name]
 
-    def mkdir(self, name, *, initial_directory_bytes=None):
+    def mkdir(
+        self, name: str, *, initial_directory_bytes: int | None = None
+    ) -> WritableDirectory:
         """
         Args:
             name (str): Name of the new subdirectory.
@@ -2059,15 +2177,17 @@ in file {self.file_path} in directory {self.path}"""
 
     def mktree(
         self,
-        name,
-        branch_types_or_data,
-        title="",
+        name: str,
+        branch_types_or_data: Any,
+        title: str = "",
         *,
-        counter_name=lambda counted: "n" + counted,
-        field_name=lambda outer, inner: inner if outer == "" else outer + "_" + inner,
-        initial_basket_capacity=10,
-        resize_factor=10.0,
-    ):
+        counter_name: Callable[[str], str] = lambda counted: "n" + counted,
+        field_name: Callable[[str, str], str] = lambda outer, inner: (
+            inner if outer == "" else outer + "_" + inner
+        ),
+        initial_basket_capacity: int = 10,
+        resize_factor: float = 10.0,
+    ) -> WritableTree:
         """
         Args:
             name (str): Name of the new TTree.
@@ -2174,10 +2294,10 @@ in file {self.file_path} in directory {self.path}"""
 
     def mkrntuple(
         self,
-        name,
-        type_spec_or_data,
-        description="",
-    ):
+        name: str,
+        type_spec_or_data: Any,
+        description: str = "",
+    ) -> WritableNTuple:
         """
         Args:
             name (str): Name of the new RNTuple.
@@ -2269,13 +2389,13 @@ in file {self.file_path} in directory {self.path}"""
 
     def copy_from(
         self,
-        source,
+        source: Any,
         *,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-        rename=no_rename,
-        require_matches=True,
-    ):
+        filter_name: Any = no_filter,
+        filter_classname: Any = no_filter,
+        rename: Any = no_rename,
+        require_matches: bool = True,
+    ) -> None:
         """
         Args:
             source (:doc:`uproot.writing.writable.WritableDirectory` or :doc:`uproot.reading.ReadOnlyDirectory`): Directory from which to copy.
@@ -2319,6 +2439,7 @@ in file {source.file_path} in directory {source.path}"""
         keys = [source.key(x) for x in old_names]
 
         for key in keys:
+            assert key.fClassName is not None
             if key.fClassName == "TTree" or key.fClassName.split("::")[-1] == "RNTuple":
                 raise NotImplementedError(
                     f"copy_from cannot copy {key.fClassName} objects yet"
@@ -2327,7 +2448,7 @@ in file {source.file_path} in directory {source.path}"""
         rename = uproot._util.regularize_rename(rename)
         new_names = [rename(x) for x in old_names]
 
-        notifications = queue.Queue()
+        notifications: queue.Queue[Any] = queue.Queue()
         ranges = {}
         for new_name, old_key in zip(new_names, keys, strict=True):
             if old_key.fClassName not in ("TDirectory", "TDirectoryFile"):
@@ -2339,25 +2460,35 @@ in file {source.file_path} in directory {source.path}"""
 
         classversion_pairs = set()
         for classname in {x.fClassName for x in keys}:
+            assert classname is not None
             for streamer in source.file.streamers_named(classname):
-                batch = []
+                batch: list[tuple[str, int]] = []
                 streamer._dependencies(source.file.streamers, batch)
                 classversion_pairs.update(batch)
 
-        streamers = [source.file.streamer_named(c, v) for c, v in classversion_pairs]
+        streamers = cast(
+            list[
+                uproot.streamers.Model_TStreamerInfo
+                | uproot.writing._cascade.RawStreamerInfo
+            ],
+            [source.file.streamer_named(c, v) for c, v in classversion_pairs],
+        )
 
         self._file._cascading.streamers.update_streamers(self._file.sink, streamers)
 
         new_dirs = {}
         for new_name, old_key in zip(new_names, keys, strict=True):
+            assert old_key.fClassName is not None
+            assert old_key.fName is not None
+            assert old_key.fTitle is not None
             classname = old_key.fClassName
-            path = new_name.strip("/").split("/")
+            path_parts = new_name.strip("/").split("/")
             if classname not in ("TDirectory", "TDirectoryFile"):
-                path = path[:-1]
-            path = "/".join(path)
-            if path not in new_dirs:
-                new_dirs[path] = 4
-            new_dirs[path] += (
+                path_parts = path_parts[:-1]
+            path_str = "/".join(path_parts)
+            if path_str not in new_dirs:
+                new_dirs[path_str] = 4
+            new_dirs[path_str] += (
                 uproot.reading._key_format_big.size
                 + 5
                 + len(old_key.fClassName)
@@ -2383,21 +2514,25 @@ in file {source.file_path} in directory {source.path}"""
             raw_data = chunk.raw_data.tobytes()
 
             new_name, old_key = ranges[chunk.start, chunk.stop]
-            path = new_name.strip("/").split("/")
+            assert old_key.fClassName is not None
+            assert old_key.fTitle is not None
+            path_parts = new_name.strip("/").split("/")
             directory = self
-            for item in path[:-1]:
+            for item in path_parts[:-1]:
                 directory = directory[item]
 
             directory._cascading.add_object(
                 self._file.sink,
                 old_key.fClassName,
-                path[-1],
+                path_parts[-1],
                 old_key.fTitle,
                 raw_data,
                 old_key.data_uncompressed_bytes,
             )
 
-    def update(self, pairs=None, **more_pairs):
+    def update(  # type: ignore[override]
+        self, pairs: Any = None, **more_pairs: Any
+    ) -> None:
         """
         Args:
             pairs (dict or pairs of str \u2192 writable data): Names and data to write.
@@ -2406,7 +2541,8 @@ in file {source.file_path} in directory {source.path}"""
         Bulk-update function, like assignment, but it collects TStreamerInfo for a single
         update.
         """
-        streamers = []
+        streamers: list[Any] = []
+        all_pairs: Iterable[tuple[str, Any]]
         if pairs is not None:
             if hasattr(pairs, "keys"):
                 all_pairs = itertools.chain(
@@ -2436,7 +2572,7 @@ in file {source.file_path} in directory {source.path}"""
         self._file._invalidate_tree_basket_seeks_cache()
 
 
-def _parse_name_cycle(where):
+def _parse_name_cycle(where: str) -> tuple[str, int | None]:
     """Split a key name of the form ``"name;cycle"`` into its name and cycle number.
 
     The cycle number is ``None`` if ``where`` has no ``";"`` or if the text after
@@ -2454,7 +2590,7 @@ def _parse_name_cycle(where):
         return where, None
 
 
-def _is_jagged(data):
+def _is_jagged(data: Any) -> bool:
     if isinstance(data, awkward.Array):
         return data.ndim > 1 and not data.layout.purelist_isregular
     if isinstance(data, (list, tuple)):
@@ -2469,13 +2605,13 @@ def _is_jagged(data):
     return False
 
 
-def _basket_tables(branch):
+def _basket_tables(branch: Any) -> dict[str, npt.NDArray[Any]]:
     """
     Returns a branch's fBasketBytes, fBasketEntry and fBasketSeek with the same
     capacity: if its baskets fill its tables, TBranch.postprocess has added the
     end of the last one to fBasketEntry, which then has one more item.
     """
-    tables = {
+    tables: dict[str, Any] = {
         "fBasketBytes": uproot.models.TBranch._tbranch13_dtype1,
         "fBasketEntry": uproot.models.TBranch._tbranch13_dtype2,
         "fBasketSeek": uproot.models.TBranch._tbranch13_dtype3,
@@ -2489,7 +2625,9 @@ def _basket_tables(branch):
     return out
 
 
-def _jagged_content_dtype(cascading, data):
+def _jagged_content_dtype(
+    cascading: uproot.writing._cascadetree.Tree, data: awkward.Array
+) -> numpy.dtype[Any]:
     branch_type = data.type.content
 
     dtype = None
@@ -2506,7 +2644,9 @@ def _jagged_content_dtype(cascading, data):
     return dtype
 
 
-def _rewrite_blockers(tree, branch_data, counter_names):
+def _rewrite_blockers(
+    tree: Any, branch_data: list[dict[str, Any]], counter_names: dict[str, Any]
+) -> tuple[str, ...]:
     """
     Lists what ``Tree._build_out`` would lose if it rewrote this preexisting
     TTree's metadata, which it only knows how to do for what Uproot itself
@@ -2532,7 +2672,7 @@ def _rewrite_blockers(tree, branch_data, counter_names):
             blockers.append(description)
 
     supported = [b for b in tree.branches if b.classname == "TBranch"]
-    for description, is_blocked in [
+    block_checks: list[tuple[str, Callable[[Any], bool]]] = [
         ("data in embedded baskets", lambda b: len(b.embedded_baskets) > 0),
         ("baskets in another file", lambda b: b.member("fFileName") != ""),
         ("subbranches", lambda b: len(b.member("fBranches")) > 0),
@@ -2548,7 +2688,8 @@ def _rewrite_blockers(tree, branch_data, counter_names):
             "branches with a different number of entries from the TTree",
             lambda b: b.member("fEntries") != tree.member("fEntries"),
         ),
-    ]:
+    ]
+    for description, is_blocked in block_checks:
         if any(is_blocked(b) for b in supported):
             blockers.append(description)
 
@@ -2579,15 +2720,16 @@ class _ExistingCounters:
     file for ``TBranch.array``, but it is for ``TBranch.basket``.
     """
 
-    def __init__(self, writable_tree):
+    def __init__(self, writable_tree: WritableTree) -> None:
         self._writable_tree = writable_tree
-        self._tree = None
-        self._values = {}
+        self._tree: Any = None
+        self._values: dict[str, npt.NDArray[Any]] = {}
 
-    def __call__(self, datum):
+    def __call__(self, datum: dict[str, Any]) -> npt.NDArray[Any]:
         name = datum["fName"]
         if name not in self._values:
             if self._tree is None:
+                assert self._writable_tree._cascading._key is not None
                 self._tree = self._writable_tree._file._read_key(
                     self._writable_tree._cascading._key
                 )
@@ -2676,23 +2818,28 @@ class WritableTree:
     larger than it could otherwise be, even with compression.
     """
 
-    def __init__(self, path, file, cascading):
+    def __init__(
+        self,
+        path: tuple[str, ...],
+        file: WritableFile,
+        cascading: uproot.writing._cascadetree.Tree,
+    ) -> None:
         self._path = path
         self._file = file
         self._cascading = cascading
         self._deleted = False
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<WritableTree {} at 0x{:012x}>".format(
             repr("/" + "/".join(self._path)), id(self)
         )
 
-    def _check_not_deleted(self):
+    def _check_not_deleted(self) -> None:
         if self._deleted:
             raise ValueError("this TTree was deleted")
 
     @property
-    def path(self):
+    def path(self) -> tuple[str, ...]:
         """
         Path of directory names to this TTree as a tuple of strings.
         """
@@ -2714,14 +2861,14 @@ class WritableTree:
         return self._file.file_path
 
     @property
-    def file(self):
+    def file(self) -> WritableFile:
         """
         Handle to the :doc:`uproot.writing.writable.WritableDirectory` in which
         this directory can be found.
         """
         return self._file
 
-    def close(self):
+    def close(self) -> None:
         """
         Explicitly close the file.
 
@@ -2745,15 +2892,26 @@ class WritableTree:
         """
         return self._file.closed
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         self._file.sink.__enter__()
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: types.TracebackType | None,
+    ) -> None:
         self._file.sink.__exit__(exception_type, exception_value, traceback)
 
     @property
-    def compression(self):
+    def compression(
+        self,
+    ) -> (
+        uproot.compression.Compression
+        | dict[str, uproot.compression.Compression | None]
+        | None
+    ):
         """
         Compression algorithm and level (:doc:`uproot.compression.Compression` or None)
         for new TBaskets added to the TTree.
@@ -2787,43 +2945,55 @@ class WritableTree:
             return out
 
     @compression.setter
-    def compression(self, value):
+    def compression(
+        self,
+        value: (
+            uproot.compression.Compression
+            | Mapping[str, uproot.compression.Compression | None]
+            | None
+        ),
+    ) -> None:
         if value is None or isinstance(value, uproot.compression.Compression):
             for datum in self._cascading._branch_data:
                 if datum["kind"] != "record":
                     datum["compression"] = value
 
-        elif (
-            isinstance(value, Mapping)
-            and all(
-                isinstance(k, str)
-                and (v is None or isinstance(v, uproot.compression.Compression))
-                for k, v in value.items()
-            )
-            and all(
-                datum["fName"] in value
-                for datum in self._cascading._branch_data
-                if datum["kind"] != "record"
-            )
-            and len(value)
-            == len(
-                [
-                    datum
+        elif isinstance(value, Mapping):
+            value_mapping: Mapping[Any, Any] = value
+            if (
+                all(
+                    isinstance(k, str)
+                    and (v is None or isinstance(v, uproot.compression.Compression))
+                    for k, v in value_mapping.items()
+                )
+                and all(
+                    datum["fName"] in value_mapping
                     for datum in self._cascading._branch_data
                     if datum["kind"] != "record"
-                ]
-            )
-        ):
-            for datum in self._cascading._branch_data:
-                if datum["kind"] != "record":
-                    datum["compression"] = value[datum["fName"]]
+                )
+                and len(value_mapping)
+                == len(
+                    [
+                        datum
+                        for datum in self._cascading._branch_data
+                        if datum["kind"] != "record"
+                    ]
+                )
+            ):
+                for datum in self._cascading._branch_data:
+                    if datum["kind"] != "record":
+                        datum["compression"] = value_mapping[datum["fName"]]
+            else:
+                raise TypeError(
+                    "compression must be None, a uproot.compression.Compression object, like uproot.ZLIB(4) or uproot.ZSTD(0), or a mapping of branch names to such objects"
+                )
 
         else:
             raise TypeError(
                 "compression must be None, a uproot.compression.Compression object, like uproot.ZLIB(4) or uproot.ZSTD(0), or a mapping of branch names to such objects"
             )
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: str) -> WritableBranch:
         for datum in self._cascading._branch_data:
             if datum["kind"] != "record" and datum["fName"] == where:
                 return WritableBranch(self, datum)
@@ -2848,7 +3018,7 @@ class WritableTree:
         """
         return self._cascading.num_baskets
 
-    def _check_rewritable(self, operation):
+    def _check_rewritable(self, operation: str) -> None:
         blockers = self._cascading._rewrite_blockers
         if len(blockers) > 0:
             raise NotImplementedError(
@@ -2857,7 +3027,12 @@ class WritableTree:
                 "lose them, and possibly the ability to read this TTree"
             )
 
-    def add_branches(self, branches, *, counter_name=None):
+    def add_branches(
+        self,
+        branches: Mapping[str, Any],
+        *,
+        counter_name: Callable[[str], str] | None = None,
+    ) -> None:
         """
         Args:
             branches (dict of str -> array): Names and data of new branches.
@@ -2896,11 +3071,11 @@ class WritableTree:
 
     def _stage_branches(
         self,
-        branches,
-        counter_name=None,
-        existing_counters=None,
-        operation="add_branches",
-    ):
+        branches: Mapping[str, Any],
+        counter_name: Callable[[str], str] | None = None,
+        existing_counters: _ExistingCounters | None = None,
+        operation: str = "add_branches",
+    ) -> list[tuple[str, dict[str, Any], Any, Any]]:
         """
         Checks new ``branches`` and builds their TBranch descriptions and basket
         contents, without changing the tree. Returns a list of
@@ -2957,9 +3132,9 @@ class WritableTree:
                 )
 
         # Phase 1: Pure Validation & Staging (No mutation of casc yet)
-        validated_branches = {}
-        counters_to_create = {}
-        explicit_counters = []
+        validated_branches: dict[str, tuple[Any, str | None, Any]] = {}
+        counters_to_create: dict[str, npt.NDArray[Any]] = {}
+        explicit_counters: list[str] = []
         if existing_counters is None:
             existing_counters = _ExistingCounters(self)
 
@@ -3045,33 +3220,36 @@ class WritableTree:
         compression = casc._freesegments.fileheader.compression
         counter_dtype = numpy.dtype(numpy.int32)
 
-        def make_counter_bd(c_name):
+        def make_counter_bd(c_name: str) -> dict[str, Any]:
             bd = casc._branch_np(c_name, counter_dtype, counter_dtype, kind="counter")
             bd["compression"] = compression
             return bd
 
         staged_counter_bds = {}
-        staged_branch_bds = []
+        staged_branch_bds: list[tuple[str, dict[str, Any], Any, Any]] = []
 
         # 1. Staged auto-generated counters
-        for c_name, counter_arr in counters_to_create.items():
-            staged_counter_bds[c_name] = (make_counter_bd(c_name), counter_arr)
+        for auto_c_name, counter_arr in counters_to_create.items():
+            staged_counter_bds[auto_c_name] = (
+                make_counter_bd(auto_c_name),
+                counter_arr,
+            )
 
         # 2. Staged explicit counters (in deterministic insertion order)
-        for c_name in explicit_counters:
-            arr = validated_branches[c_name][0]
+        for ec_name in explicit_counters:
+            arr = validated_branches[ec_name][0]
             int32_arr = numpy.asarray(arr, dtype=">i4")
-            staged_counter_bds[c_name] = (make_counter_bd(c_name), int32_arr)
+            staged_counter_bds[ec_name] = (make_counter_bd(ec_name), int32_arr)
 
         # 3. Staged user-provided branches
-        for branch_name, (data, c_name, dt) in validated_branches.items():
+        for branch_name, (data, jagged_c_name, dt) in validated_branches.items():
             if branch_name in explicit_counters:
                 continue
-            if c_name is not None:
-                if c_name in casc._branch_lookup:
-                    counter_bd = casc._branch_data[casc._branch_lookup[c_name]]
+            if jagged_c_name is not None:
+                if jagged_c_name in casc._branch_lookup:
+                    counter_bd = casc._branch_data[casc._branch_lookup[jagged_c_name]]
                 else:
-                    counter_bd = staged_counter_bds[c_name][0]
+                    counter_bd = staged_counter_bds[jagged_c_name][0]
                 jagged_bd = casc._branch_np(branch_name, dt, dt, counter=counter_bd)
                 jagged_bd["compression"] = compression
                 big_endian, big_endian_offsets = (
@@ -3099,19 +3277,25 @@ class WritableTree:
             for c_name, (counter_bd, counter_arr) in staged_counter_bds.items()
         ] + staged_branch_bds
 
-    def _append_staged(self, staged):
+    def _append_staged(
+        self, staged: list[tuple[str, dict[str, Any], Any, Any]]
+    ) -> None:
         casc = self._cascading
         for branch_name, datum, _, _ in staged:
             casc._branch_data.append(datum)
             casc._branch_lookup[branch_name] = len(casc._branch_data) - 1
 
-    def _remove_staged(self, staged):
+    def _remove_staged(
+        self, staged: list[tuple[str, dict[str, Any], Any, Any]]
+    ) -> None:
         casc = self._cascading
         del casc._branch_data[len(casc._branch_data) - len(staged) :]
         for branch_name, _, _, _ in staged:
             del casc._branch_lookup[branch_name]
 
-    def _commit_branches(self, staged):
+    def _commit_branches(
+        self, staged: list[tuple[str, dict[str, Any], Any, Any]]
+    ) -> None:
         """
         Writes the baskets of branches from :ref:`_stage_branches`, then the
         tree metadata that refers to them. A failure before the metadata is
@@ -3172,7 +3356,7 @@ class WritableTree:
         casc._needs_relocation_before_extend = False
         casc.write_updates(sink)
 
-    def extend(self, data, *, accept_new_fields=False):
+    def extend(self, data: Any, *, accept_new_fields: bool = False) -> None:
         """
         Args:
             data (dict of str \u2192 arrays): More array data to add to the TTree.
@@ -3408,16 +3592,16 @@ class WritableTree:
     def show(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        recursive=True,
-        full_paths=True,
-        name_width=20,
-        typename_width=24,
-        interpretation_width=30,
-        stream=sys.stdout,
-    ):
+        filter_name: Any = no_filter,
+        filter_typename: Any = no_filter,
+        filter_branch: Any = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
+        name_width: int = 20,
+        typename_width: int = 24,
+        interpretation_width: int = 30,
+        stream: Any = sys.stdout,
+    ) -> None:
         """
         Opens the TTree for reading and calls :doc:`uproot.behaviors.TBranch.HasBranches.show`
         on it (follow link for documentation of this method).
@@ -3456,24 +3640,24 @@ class WritableBranch:
                                             "branch2": uproot.LZMA(9)}
     """
 
-    def __init__(self, tree, datum):
+    def __init__(self, tree: WritableTree, datum: dict[str, Any]) -> None:
         self._tree = tree
         self._datum = datum
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<WritableBranch {} in {} at 0x{:012x}>".format(
             repr(self._datum["fName"]), repr("/" + "/".join(self._tree.path)), id(self)
         )
 
     @property
-    def type(self):
+    def type(self) -> Any:
         """
         The type used to initialize this TBranch.
         """
         return self._datum["branch_type"]
 
     @property
-    def compression(self):
+    def compression(self) -> uproot.compression.Compression | None:
         """
         Compression algorithm and level (:doc:`uproot.compression.Compression` or None)
         for new TBaskets added to the TBranch.
@@ -3496,10 +3680,10 @@ class WritableBranch:
             my_directory["tree"].compression = {"branch1": uproot.ZLIB(1),
                                                 "branch2": uproot.LZMA(9)}
         """
-        return self._datum["compression"]
+        return cast("uproot.compression.Compression | None", self._datum["compression"])
 
     @compression.setter
-    def compression(self, value):
+    def compression(self, value: uproot.compression.Compression | None) -> None:
         if value is None or isinstance(value, uproot.compression.Compression):
             self._datum["compression"] = value
         else:
@@ -3553,23 +3737,30 @@ class WritableNTuple:
     larger than it could otherwise be, even with compression.
     """
 
-    def __init__(self, path, file, cascading):
+    def __init__(
+        self,
+        path: tuple[str, ...],
+        file: WritableFile,
+        cascading: uproot.writing._cascadentuple.NTuple,
+    ) -> None:
         self._path = path
         self._file = file
         self._cascading = cascading
-        self._column_encoding_error = None
+        self._column_encoding_error: str | None = None
         self._deleted = False
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<WritableNTuple {} at 0x{:012x}>".format(
             repr("/" + "/".join(self._path)), id(self)
         )
 
-    def _check_not_deleted(self):
+    def _check_not_deleted(self) -> None:
         if self._deleted:
             raise ValueError("this RNTuple was deleted")
 
-    def _existing_key(self):
+    def _existing_key(
+        self,
+    ) -> tuple[WritableDirectory, uproot.writing._cascade.Key]:
         """
         Resolves this RNTuple's :doc:`uproot.writing._cascade.Key` by walking
         down to its containing directory (not always the file's root
@@ -3591,7 +3782,7 @@ class WritableNTuple:
             )
         return directory, key
 
-    def _reload_cascading(self):
+    def _reload_cascading(self) -> None:
         """
         Replaces this RNTuple's cascading with one read back from disk, keeping
         this object as the file's one handle to it.
@@ -3603,14 +3794,14 @@ class WritableNTuple:
         self._file._new_ntuple(self)
 
     @property
-    def path(self):
+    def path(self) -> tuple[str, ...]:
         """
         Path of directory names to this RNTuple as a tuple of strings.
         """
         return self._path
 
     @property
-    def object_path(self):
+    def object_path(self) -> str:
         """
         Path of directory names to this RNTuple as a single string, delimited by
         slashes.
@@ -3625,14 +3816,14 @@ class WritableNTuple:
         return self._file.file_path
 
     @property
-    def file(self):
+    def file(self) -> WritableFile:
         """
         Handle to the :doc:`uproot.writing.writable.WritableDirectory` in which
         this directory can be found.
         """
         return self._file
 
-    def close(self):
+    def close(self) -> None:
         """
         Explicitly close the file.
 
@@ -3656,15 +3847,20 @@ class WritableNTuple:
         """
         return self._file.closed
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         self._file.sink.__enter__()
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: types.TracebackType | None,
+    ) -> None:
         self._file.sink.__exit__(exception_type, exception_value, traceback)
 
     @property
-    def compression(self):
+    def compression(self) -> uproot.compression.Compression | None:
         """
         Compression algorithm and level (:doc:`uproot.compression.Compression` or None)
         used when writing pages to this RNTuple.
@@ -3672,10 +3868,13 @@ class WritableNTuple:
         RNTuple compression is file-wide and is taken from the file header; individual
         per-column compression is not yet supported.
         """
-        return self._cascading._freesegments.fileheader.compression
+        return cast(
+            "uproot.compression.Compression | None",
+            self._cascading._freesegments.fileheader.compression,
+        )
 
     @compression.setter
-    def compression(self, value):
+    def compression(self, value: Any) -> None:
         raise NotImplementedError(
             "per-RNTuple compression is not yet supported; set compression on the file instead"
         )
@@ -3687,7 +3886,7 @@ class WritableNTuple:
         """
         return self._cascading.num_entries
 
-    def extend(self, data, accept_new_fields=False):
+    def extend(self, data: Any, accept_new_fields: bool = False) -> None:
         """
         Args:
             data (dict of str \u2192 arrays): More array data to add to the RNTuple.
@@ -3771,7 +3970,7 @@ class WritableNTuple:
 
         self._cascading.extend(self._file, self._file.sink, data)
 
-    def add_fields(self, new_fields):
+    def add_fields(self, new_fields: Mapping[str, Any]) -> None:
         """
         Args:
             new_fields (dict of str -> numpy dtype): New field names and types.
@@ -3923,6 +4122,8 @@ class WritableNTuple:
                         current_parent_id = found[0]
                         parent_field_id = found[0]
                         fr = found[1]
+                assert found is not None
+                fr = found[1]
                 if fr.type_name != "":
                     raise ValueError(
                         f"Field {'.'.join(parts[:-1])!r} has type {fr.type_name!r} and cannot be extended. "
@@ -3998,6 +4199,7 @@ class WritableNTuple:
                 cnt.NTuple_ClusterSummary(s.num_first_entry, s.num_entries)
                 for s in ple.cluster_summaries
             ]
+            assert header._checksum is not None
             pagelistenv = cnt.NTuple_PageListEnvelope(
                 header._checksum, cluster_summaries, all_cluster_page_data
             )
@@ -4005,6 +4207,7 @@ class WritableNTuple:
             pagelistenv_key = self._cascading.add_rblob(
                 self._file.sink, pagelistenv_raw, len(pagelistenv_raw)
             )
+            assert pagelistenv_key.location is not None
             pagelistenv_locator = cnt.NTuple_Locator(
                 len(pagelistenv_raw),
                 pagelistenv_key.location + pagelistenv_key.allocation,
@@ -4026,6 +4229,7 @@ class WritableNTuple:
         new_footer_key = self._cascading.add_rblob(
             self._file.sink, footer_raw, len(footer_raw)
         )
+        assert new_footer_key.location is not None
         self._cascading._footer_key = new_footer_key
         self._cascading.sync(self._file.sink)
         self._cascading._anchor.seek_footer = (
@@ -4034,6 +4238,7 @@ class WritableNTuple:
         self._cascading._anchor.nbytes_footer = len(footer_raw)
         self._cascading._anchor.len_footer = len(footer_raw)
         anchor_raw = self._cascading._anchor.serialize()
+        assert self._cascading._anchor._location is not None
         self._file.sink.write(self._cascading._anchor._location, anchor_raw)
         self._cascading._freesegments.release(
             old_footer_key.location,
@@ -4079,7 +4284,7 @@ class WritableNTuple:
         self._cascading._header._akform = full_akform_reload
 
 
-def _is_type_specification(obj):
+def _is_type_specification(obj: Any) -> bool:
     to_check = [obj]
     while len(to_check) > 0:
         obj = to_check.pop()
@@ -4126,7 +4331,7 @@ def _is_type_specification(obj):
     return True
 
 
-def _type_specification_to_awkward_form(obj):
+def _type_specification_to_awkward_form(obj: Any) -> awkward.forms.Form:
     if isinstance(obj, awkward.forms.Form):
         return obj
     if isinstance(obj, (awkward.types.Type, awkward.types.ArrayType)):
@@ -4153,6 +4358,7 @@ def _type_specification_to_awkward_form(obj):
             obj = dt
     if isinstance(obj, numpy.dtype):
         obj = obj.newbyteorder("<")
+        field_shape: tuple[int, ...]
         if obj.subdtype is None:
             field_shape = ()
         else:
@@ -4181,7 +4387,7 @@ def _type_specification_to_awkward_form(obj):
     )
 
 
-def _regularize_input_type_to_dict(obj):
+def _regularize_input_type_to_dict(obj: Any) -> Any:
     if uproot._util.from_module(obj, "pandas"):
         import pandas
 
@@ -4202,9 +4408,11 @@ def _regularize_input_type_to_dict(obj):
     return obj
 
 
-def _unpack_metadata_and_arrays(obj):
-    data = {}
-    metadata = {}
+def _unpack_metadata_and_arrays(
+    obj: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    data: dict[str, Any] = {}
+    metadata: dict[str, Any] = {}
 
     for branch_name, branch_array in obj.items():
         if uproot._util.from_module(branch_array, "pandas"):

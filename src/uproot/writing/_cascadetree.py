@@ -30,7 +30,8 @@ __lazy_modules__ = {
 import datetime
 import math
 import struct
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
 import awkward
 import numpy
@@ -39,6 +40,13 @@ import uproot.compression
 import uproot.const
 import uproot.reading
 import uproot.serialization
+
+if TYPE_CHECKING:
+    import numpy.typing as npt
+
+    import uproot.sink.file
+    import uproot.writing._cascade
+    import uproot.writing.writable
 
 _dtype_to_char = {
     numpy.dtype("bool"): "O",
@@ -88,43 +96,44 @@ class Tree:
 
     def __init__(
         self,
-        directory,
-        name,
-        title,
-        branch_types,
-        freesegments,
-        counter_name,
-        field_name,
-        initial_basket_capacity,
-        resize_factor,
-    ):
+        directory: uproot.writing._cascade.Directory,
+        name: str,
+        title: str,
+        branch_types: Mapping[str, Any] | Iterable[tuple[str, Any]],
+        freesegments: uproot.writing._cascade.FreeSegments,
+        counter_name: Callable[[str], str],
+        field_name: Callable[[str, str], str],
+        initial_basket_capacity: int,
+        resize_factor: float,
+    ) -> None:
         self._directory = directory
         self._name = name
         self._title = title
         self._freesegments = freesegments
         self._counter_name = counter_name
-        self._field_name = field_name
+        self._field_name: Callable[[str, str], str] | None = field_name
         self._basket_capacity = initial_basket_capacity
         self._resize_factor = resize_factor
         self._has_unsupported_branches = False
         self._has_divergent_baskets = False
-        self._rewrite_blockers = ()
+        self._rewrite_blockers: tuple[str, ...] = ()
         self._needs_relocation_before_extend = False
 
+        branch_types_items: Iterable[tuple[str, Any]]
         if isinstance(branch_types, Mapping):
             branch_types_items = branch_types.items()
         else:
             branch_types_items = branch_types
 
-        if len(branch_types) == 0:
+        if len(branch_types) == 0:  # type: ignore[arg-type]
             raise ValueError("TTree must have at least one branch")
 
-        self._branch_data = []
-        self._branch_lookup = {}
+        self._branch_data: list[dict[str, Any]] = []
+        self._branch_lookup: dict[str, int] = {}
         record_fields = set()
         for branch_name, branch_type in branch_types_items:
             branch_dict = None
-            branch_dtype = None
+            branch_dtype: numpy.dtype[Any] | None = None
             branch_datashape = None
 
             if isinstance(branch_type, Mapping) and all(
@@ -201,6 +210,7 @@ class Tree:
                     self._check_new_branch(branch_name)
 
             else:
+                assert branch_datashape is not None
                 parameters = branch_datashape.parameters
 
                 if parameters.get("__array__") == "string":
@@ -216,15 +226,19 @@ class Tree:
 
                 # 'awkward' is not in namespace
                 elif type(branch_datashape).__name__ == "ListType":
+                    assert branch_datashape is not None
                     content = branch_datashape.content
 
-                    counter_name = self._counter_name(branch_name)
+                    generated_counter_name = self._counter_name(branch_name)
                     counter_dtype = numpy.dtype(numpy.int32)
                     counter = self._branch_np(
-                        counter_name, counter_dtype, counter_dtype, kind="counter"
+                        generated_counter_name,
+                        counter_dtype,
+                        counter_dtype,
+                        kind="counter",
                     )
-                    if counter_name in self._branch_lookup:
-                        index = self._branch_lookup[counter_name]
+                    if generated_counter_name in self._branch_lookup:
+                        index = self._branch_lookup[generated_counter_name]
                         existing = self._branch_data[index]
                         if existing["kind"] == "counter":
                             # jagged branches that share a counter share its datum
@@ -234,7 +248,7 @@ class Tree:
                             and existing["counter"] is None
                             and existing["shape"] == ()
                             and existing["dtype"].kind in "iu"
-                            and counter_name not in record_fields
+                            and generated_counter_name not in record_fields
                         ):
                             # counters replace scalar integer branches; replace the
                             # datum in place, because deleting it would shift every
@@ -243,13 +257,15 @@ class Tree:
                             self._branch_data[index] = counter
                         else:
                             raise ValueError(
-                                f"counter {counter_name!r} for jagged branch {branch_name!r} "
+                                f"counter {generated_counter_name!r} for jagged branch {branch_name!r} "
                                 f"collides with a branch of the same name that is not a "
                                 f"scalar integer; rename one of them or choose a "
                                 f"different counter_name"
                             )
                     else:
-                        self._branch_lookup[counter_name] = len(self._branch_data)
+                        self._branch_lookup[generated_counter_name] = len(
+                            self._branch_data
+                        )
                         self._branch_data.append(counter)
 
                     self._check_not_counter(branch_name)
@@ -268,8 +284,8 @@ class Tree:
 
                         for key, cont in zip(keys, contents, strict=True):
                             subname = self._field_name(branch_name, key)
-                            dtype = self._branch_ak_to_np(cont)
-                            if dtype is None:
+                            cont_dtype = self._branch_ak_to_np(cont)
+                            if cont_dtype is None:
                                 raise TypeError(
                                     f"fields of a record must be NumPy types, though the record itself may be in a jagged array\n\n    field {key!r} has type {cont!s}"
                                 )
@@ -277,7 +293,9 @@ class Tree:
                             self._check_new_branch(subname)
                             self._branch_lookup[subname] = len(self._branch_data)
                             self._branch_data.append(
-                                self._branch_np(subname, cont, dtype, counter=counter)
+                                self._branch_np(
+                                    subname, cont, cont_dtype, counter=counter
+                                )
                             )
 
                     else:
@@ -307,8 +325,8 @@ class Tree:
 
                     for key, content in zip(keys, contents, strict=True):
                         subname = self._field_name(branch_name, key)
-                        dtype = self._branch_ak_to_np(content)
-                        if dtype is None:
+                        field_dtype = self._branch_ak_to_np(content)
+                        if field_dtype is None:
                             raise TypeError(
                                 f"fields of a record must be NumPy types, though the record itself may be in a jagged array\n\n    field {key!r} has type {content!s}"
                             )
@@ -317,7 +335,7 @@ class Tree:
                         self._check_new_branch(subname)
                         self._branch_lookup[subname] = len(self._branch_data)
                         self._branch_data.append(
-                            self._branch_np(subname, content, dtype)
+                            self._branch_np(subname, content, field_dtype)
                         )
 
                 else:
@@ -328,7 +346,7 @@ class Tree:
         self._num_entries = 0
         self._num_baskets = 0
 
-        self._metadata_start = None
+        self._metadata_start: int | None = None
         self._metadata = {
             "fTotBytes": 0,
             "fZipBytes": 0,
@@ -347,9 +365,9 @@ class Tree:
             "fAutoFlush": -30000000,
             "fEstimate": 1000000,
         }
-        self._key = None
+        self._key: uproot.writing._cascade.Key | None = None
 
-    def _check_new_branch(self, name):
+    def _check_new_branch(self, name: str) -> None:
         if name in self._branch_lookup:
             raise ValueError(
                 f"branch {name!r} is defined more than once; the fields of a record "
@@ -357,7 +375,7 @@ class Tree:
                 f"choose a different field_name"
             )
 
-    def _check_not_counter(self, name):
+    def _check_not_counter(self, name: str) -> None:
         index = self._branch_lookup.get(name)
         if index is not None and self._branch_data[index]["kind"] == "counter":
             raise ValueError(
@@ -366,11 +384,11 @@ class Tree:
                 f"field_name"
             )
 
-    def _branch_ak_to_np(self, branch_datashape):
+    def _branch_ak_to_np(self, branch_datashape: Any) -> numpy.dtype[Any] | None:
         if type(branch_datashape).__name__ == "UnknownType":
             return numpy.dtype("float64")
         elif type(branch_datashape).__name__ == "NumpyType":
-            return numpy.dtype(branch_datashape.primitive)
+            return numpy.dtype(branch_datashape.primitive)  # type: ignore[no-any-return]
         elif type(branch_datashape).__name__ == "RegularType":
             content = self._branch_ak_to_np(branch_datashape.content)
             if content is None:
@@ -384,10 +402,16 @@ class Tree:
             return None
 
     def _branch_np(
-        self, branch_name, branch_type, branch_dtype, counter=None, kind="normal"
-    ):
+        self,
+        branch_name: str,
+        branch_type: Any,
+        branch_dtype: numpy.dtype[Any],
+        counter: dict[str, Any] | None = None,
+        kind: str = "normal",
+    ) -> dict[str, Any]:
         branch_dtype = branch_dtype.newbyteorder(">")
 
+        branch_shape: tuple[int, ...]
         if branch_dtype.subdtype is None:
             branch_shape = ()
         else:
@@ -441,7 +465,7 @@ class Tree:
             "tleaf_special_struct": None,
         }
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "{}({}, {}, {}, {}, {}, {}, {})".format(
             type(self).__name__,
             self._directory,
@@ -454,54 +478,61 @@ class Tree:
         )
 
     @property
-    def directory(self):
+    def directory(self) -> uproot.writing._cascade.Directory:
         return self._directory
 
     @property
-    def key(self):
+    def key(self) -> uproot.writing._cascade.Key | None:
         return self._key
 
     @property
-    def name(self):
+    def name(self) -> uproot.writing._cascade.String:
+        assert self._key is not None
         return self._key.name
 
     @property
-    def title(self):
+    def title(self) -> uproot.writing._cascade.String:
+        assert self._key is not None
         return self._key.title
 
     @property
-    def freesegments(self):
+    def freesegments(self) -> uproot.writing._cascade.FreeSegments:
         return self._freesegments
 
     @property
-    def counter_name(self):
+    def counter_name(self) -> Callable[[str], str]:
         return self._counter_name
 
     @property
-    def field_name(self):
+    def field_name(self) -> Callable[[str, str], str] | None:
         return self._field_name
 
     @property
-    def basket_capacity(self):
+    def basket_capacity(self) -> int:
         return self._basket_capacity
 
     @property
-    def resize_factor(self):
+    def resize_factor(self) -> float:
         return self._resize_factor
 
     @property
-    def location(self):
+    def location(self) -> int | None:
+        assert self._key is not None
         return self._key.location
 
     @property
-    def num_entries(self):
+    def num_entries(self) -> int:
         return self._num_entries
 
     @property
-    def num_baskets(self):
+    def num_baskets(self) -> int:
         return self._num_baskets
 
-    def _relocate(self, file, sink):
+    def _relocate(
+        self,
+        file: uproot.writing.writable.WritableFile,
+        sink: uproot.sink.file.FileSink,
+    ) -> None:
         """
         Rewrites this tree's whole metadata blob from scratch via write_anew(),
         relocating it (freeing its old space, allocating new space), and moves
@@ -519,20 +550,26 @@ class Tree:
         # (all our own tests, hence never catching this), but can diverge for
         # a preexisting (e.g. ROOT-written) tree's Key object -- silently
         # freeing/keying the wrong byte range and cache entry.
+        assert self._key is not None
+        assert self._key.seek_location is not None
         oldloc = start = self._key.seek_location
-        stop = start + self._key.num_bytes + self._key.compressed_bytes
+        stop = start + self._key.num_bytes + (self._key.compressed_bytes or 0)
 
         self.write_anew(sink)
 
         newloc = self._key.seek_location
+        assert newloc is not None
         file._move_tree(oldloc, newloc)
 
         self._freesegments.release(start, stop)
         self._freesegments.write(sink)
+        assert self._freesegments.fileheader.end is not None
         sink.set_file_length(self._freesegments.fileheader.end)
         sink.flush()
 
-    def _prepare_extend(self, data, extra=()):
+    def _prepare_extend(
+        self, data: Any, extra: Iterable[dict[str, Any]] = ()
+    ) -> tuple[list[tuple[Any, ...]], int]:
         """
         Checks ``data`` against this tree's branches and converts it to what
         ``extend`` writes, without changing anything, so that a failure leaves
@@ -640,12 +677,14 @@ class Tree:
                                 tmp[column] = recordarray[column]
                             recordarray = tmp
 
+                    assert self._field_name is not None
                     for key in datum["keys"]:
                         provided[self._field_name(datum["name"], key)] = recordarray[
                             key
                         ]
 
                 elif datum["name"] == "":
+                    assert self._field_name is not None
                     for key in datum["keys"]:
                         provided[self._field_name(datum["name"], key)] = provided.pop(
                             key
@@ -675,7 +714,7 @@ class Tree:
                 )
             )
 
-        tofill = []
+        tofill: list[tuple[Any, ...]] = []
         num_entries = None
         for branch_name, branch_array in actual_branches.items():
             if num_entries is None:
@@ -772,9 +811,16 @@ class Tree:
                     (branch_name, datum["compression"], big_endian, big_endian_offsets)
                 )
 
+        assert num_entries is not None
         return tofill, num_entries
 
-    def extend(self, file, sink, data, prepared=None):
+    def extend(
+        self,
+        file: uproot.writing.writable.WritableFile,
+        sink: uproot.sink.file.FileSink,
+        data: Any,
+        prepared: tuple[list[tuple[Any, ...]], int] | None = None,
+    ) -> None:
         """
         Writes one more basket per branch with ``data``. ``prepared`` is what
         :ref:`_prepare_extend` returns for ``data``, if the caller already has it.
@@ -898,7 +944,7 @@ class Tree:
 
         self.write_updates(sink)
 
-    def _build_out(self):
+    def _build_out(self) -> list[bytes]:
         """
         Serializes this TTree's metadata blob (TTree + TBranches + TLeaves,
         everything but the TBaskets themselves) into a list of byte chunks,
@@ -922,14 +968,14 @@ class Tree:
         key_num_bytes += (1 if len(name_asbytes) < 255 else 5) + len(name_asbytes)
         key_num_bytes += (1 if len(title_asbytes) < 255 else 5) + len(title_asbytes)
 
-        out = [None]
+        out: list[Any] = [None]
         ttree_header_index = 0
 
         tobject = uproot.models.TObject.Model_TObject.empty()
         tnamed = uproot.models.TNamed.Model_TNamed.empty()
         tnamed._bases.append(tobject)
         tnamed._members["fTitle"] = self._title
-        tnamed._serialize(out, True, self._name, uproot.const.kMustCleanup)
+        tnamed._serialize(out, True, self._name, int(uproot.const.kMustCleanup))
 
         # TAttLine v2, fLineColor: 602 fLineStyle: 1 fLineWidth: 1
         # TAttFill v2, fFillColor: 0, fFillStyle: 1001
@@ -1002,7 +1048,7 @@ class Tree:
             tbranch_tnamed._bases.append(tbranch_tobject)
             tbranch_tnamed._members["fTitle"] = datum["fTitle"]
             tbranch_tnamed._serialize(
-                out, True, datum["fName"], numpy.uint32(0x00400000)
+                out, True, datum["fName"], int(numpy.uint32(0x00400000))
             )
 
             # TAttFill v2, fFillColor: 0, fFillStyle: 1001
@@ -1298,7 +1344,7 @@ class Tree:
 
         return out
 
-    def write_anew(self, sink):
+    def write_anew(self, sink: uproot.sink.file.FileSink) -> None:
         out = self._build_out()
         raw_data = b"".join(out)
         self._key = self._directory.add_object(
@@ -1312,7 +1358,10 @@ class Tree:
             big=True,
         )
 
-    def write_updates(self, sink):
+    def write_updates(self, sink: uproot.sink.file.FileSink) -> None:
+        assert self._key is not None
+        assert self._key.seek_location is not None
+        assert self._metadata_start is not None
         base = self._key.seek_location + self._key.num_bytes
 
         sink.write(
@@ -1439,7 +1488,13 @@ class Tree:
 
         sink.flush()
 
-    def write_np_basket(self, sink, branch_name, compression, array):
+    def write_np_basket(
+        self,
+        sink: uproot.sink.file.FileSink,
+        branch_name: str,
+        compression: uproot.compression.Compression | None,
+        array: npt.NDArray[Any],
+    ) -> tuple[int, int, int]:
         fClassName = uproot.serialization.string("TBasket")
         fName = uproot.serialization.string(branch_name)
         fTitle = uproot.serialization.string(self._name)
@@ -1474,7 +1529,7 @@ class Tree:
 
         location = self._freesegments.allocate(fNbytes, dry_run=False)
 
-        out = []
+        out: list[Any] = []
         out.append(
             uproot.reading._key_format_big.pack(
                 fNbytes,
@@ -1505,12 +1560,20 @@ class Tree:
 
         sink.write(location, b"".join(out))
         self._freesegments.write(sink)
+        assert self._freesegments.fileheader.end is not None
         sink.set_file_length(self._freesegments.fileheader.end)
         sink.flush()
 
         return fKeylen + fObjlen, fNbytes, location
 
-    def write_jagged_basket(self, sink, branch_name, compression, array, offsets):
+    def write_jagged_basket(
+        self,
+        sink: uproot.sink.file.FileSink,
+        branch_name: str,
+        compression: uproot.compression.Compression | None,
+        array: npt.NDArray[Any],
+        offsets: npt.NDArray[Any],
+    ) -> tuple[int, int, int]:
         fClassName = uproot.serialization.string("TBasket")
         fName = uproot.serialization.string(branch_name)
         fTitle = uproot.serialization.string(self._name)
@@ -1556,7 +1619,7 @@ class Tree:
 
         location = self._freesegments.allocate(fNbytes, dry_run=False)
 
-        out = []
+        out: list[Any] = []
         out.append(
             uproot.reading._key_format_big.pack(
                 fNbytes,
@@ -1587,12 +1650,20 @@ class Tree:
 
         sink.write(location, b"".join(out))
         self._freesegments.write(sink)
+        assert self._freesegments.fileheader.end is not None
         sink.set_file_length(self._freesegments.fileheader.end)
         sink.flush()
 
         return fKeylen + fObjlen, fNbytes, location
 
-    def write_string_basket(self, sink, branch_name, compression, array, offsets):
+    def write_string_basket(
+        self,
+        sink: uproot.sink.file.FileSink,
+        branch_name: str,
+        compression: uproot.compression.Compression | None,
+        array: npt.NDArray[Any],
+        offsets: npt.NDArray[Any],
+    ) -> tuple[int, int, int, int]:
         fClassName = uproot.serialization.string("TBasket")
         fName = uproot.serialization.string(branch_name)
         fTitle = uproot.serialization.string(self._name)
@@ -1638,7 +1709,7 @@ class Tree:
 
         location = self._freesegments.allocate(fNbytes, dry_run=False)
 
-        out = []
+        out: list[Any] = []
         out.append(
             uproot.reading._key_format_big.pack(
                 fNbytes,
@@ -1670,6 +1741,7 @@ class Tree:
 
         sink.write(location, b"".join(out))
         self._freesegments.write(sink)
+        assert self._freesegments.fileheader.end is not None
         sink.set_file_length(self._freesegments.fileheader.end)
         sink.flush()
 
@@ -1679,7 +1751,7 @@ class Tree:
 _tbasket_offsets_length = struct.Struct(">I")
 
 
-def dataframe_to_dict(df):
+def dataframe_to_dict(df: Any) -> dict[str, Any]:
     """
     Converts a Pandas DataFrame into a dict of NumPy arrays for writing.
     """
@@ -1689,11 +1761,12 @@ def dataframe_to_dict(df):
     return out
 
 
-def recarray_to_dict(array):
+def recarray_to_dict(array: npt.NDArray[Any]) -> dict[str, Any]:
     """
     Converts a NumPy structured array into a dict of non-structured arrays for writing.
     """
     out = {}
+    assert array.dtype.fields is not None
     for field_name in array.dtype.fields:
         field = array[field_name]
         if field.dtype.fields is not None:
@@ -1704,7 +1777,11 @@ def recarray_to_dict(array):
     return out
 
 
-def _jagged_from_lists(lists, dtype, shape):
+def _jagged_from_lists(
+    lists: Sequence[Sequence[Any]],
+    dtype: numpy.dtype[Any],
+    shape: tuple[int, ...],
+) -> awkward.Array:
     """
     Makes an Awkward Array of variable-length lists of ``dtype`` items with
     ``shape`` from Python lists of lists for a jagged branch.
@@ -1733,7 +1810,12 @@ def _jagged_from_lists(lists, dtype, shape):
     )
 
 
-def check_counter_agrees(counter_name, generated, explicit, counted=None):
+def check_counter_agrees(
+    counter_name: str,
+    generated: Any,
+    explicit: Any,
+    counted: str | None = None,
+) -> None:
     """
     Raises a ValueError if a counter branch's values that were given explicitly
     disagree with the ones generated from the jagged arrays it counts (such as
@@ -1753,8 +1835,12 @@ def check_counter_agrees(counter_name, generated, explicit, counted=None):
 
 
 def _normalize_jagged_array(
-    branch_name, branch_array, target_dtype, target_shape, operation="extend"
-):
+    branch_name: str,
+    branch_array: awkward.Array,
+    target_dtype: numpy.dtype[Any],
+    target_shape: tuple[int, ...],
+    operation: str = "extend",
+) -> tuple[npt.NDArray[Any], npt.NDArray[Any]]:
     layout = branch_array.layout
     while not isinstance(layout, awkward.contents.ListOffsetArray):
         if isinstance(layout, awkward.contents.IndexedArray):
@@ -1797,15 +1883,15 @@ def _normalize_jagged_array(
             )
 
     big_endian = numpy.asarray(content.data, dtype=target_dtype)
-    shape = tuple(shape) + big_endian.shape[1:]
+    shape_tuple = tuple(shape) + big_endian.shape[1:]
 
-    if shape[1:] != target_shape:
+    if shape_tuple[1:] != target_shape:
         raise ValueError(
-            f"'{operation}' must fill branches with a consistent shape: has {target_shape}, trying to fill with {shape[1:]}"
+            f"'{operation}' must fill branches with a consistent shape: has {target_shape}, trying to fill with {shape_tuple[1:]}"
         )
     # keep the fixed inner dimensions (if any) so that write_jagged_basket scales
     # the offsets by them; a RegularArray's content can be longer than it needs
     # to be, so drop the excess
-    big_endian = big_endian.reshape(-1)[: math.prod(shape)].reshape(shape)
+    big_endian = big_endian.reshape(-1)[: math.prod(shape_tuple)].reshape(shape_tuple)
     big_endian_offsets = offsets.astype(">i4", copy=True)
     return big_endian, big_endian_offsets

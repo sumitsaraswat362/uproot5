@@ -126,7 +126,7 @@ class Histogram:
         Two histograms are equal if their axes are equal, their values are equal,
         and their variances are equal.
         """
-        if type(self) is not type(other):
+        if type(self) is not type(other) or not isinstance(other, Histogram):
             return False
         other_hist = other
         if self.axes != other_hist.axes:

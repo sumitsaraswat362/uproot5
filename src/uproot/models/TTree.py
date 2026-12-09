@@ -190,7 +190,7 @@ in file {self.file.file_path}"""
         else:
             return minimal + extra
 
-    base_names_versions = [
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [
         ("TNamed", 1),
         ("TAttLine", 1),
         ("TAttFill", 1),
@@ -349,7 +349,7 @@ in file {self.file.file_path}"""
         else:
             return minimal + extra
 
-    base_names_versions = [
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [
         ("TNamed", 1),
         ("TAttLine", 1),
         ("TAttFill", 1),
@@ -512,7 +512,7 @@ in file {self.file.file_path}"""
         else:
             return minimal + extra
 
-    base_names_versions = [
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [
         ("TNamed", 1),
         ("TAttLine", 1),
         ("TAttFill", 1),
@@ -693,7 +693,7 @@ in file {self.file.file_path}"""
         else:
             return minimal + extra
 
-    base_names_versions = [
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [
         ("TNamed", 1),
         ("TAttLine", 1),
         ("TAttFill", 1),
@@ -878,7 +878,7 @@ in file {self.file.file_path}"""
         else:
             return minimal + extra
 
-    base_names_versions = [
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [
         ("TNamed", 1),
         ("TAttLine", 2),
         ("TAttFill", 2),
@@ -911,7 +911,7 @@ class Model_TTree(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TTree``.
     """
 
-    known_versions = {
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
         16: Model_TTree_v16,
         17: Model_TTree_v17,
         18: Model_TTree_v18,
@@ -982,7 +982,7 @@ in file {self.file.file_path}"""
     def member_names(self) -> list[str]:  # type: ignore[override]
         return ["fEntries"]
 
-    base_names_versions = [
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [
         ("TNamed", 1),
         ("TAttLine", 1),
         ("TAttFill", 1),

@@ -67,8 +67,8 @@ in file {self.file.file_path}"""
             chunk, cursor, context, file, self._file, self.concrete
         )
 
-    base_names_versions = [("TNamed", 1)]
-    member_names = [
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TNamed", 1)]
+    member_names: typing.ClassVar[list[str]] = [
         "fLen",
         "fLenType",
         "fOffset",
@@ -76,7 +76,7 @@ in file {self.file.file_path}"""
         "fIsUnsigned",
         "fLeafCount",
     ]
-    class_flags = {"has_read_object_any": True}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {"has_read_object_any": True}
     class_code = None
 
     class_rawstreamers = (
@@ -92,7 +92,9 @@ class Model_TLeaf(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TLeaf``.
     """
 
-    known_versions = {2: Model_TLeaf_v2}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        2: Model_TLeaf_v2
+    }
 
 
 _tleafO1_format1 = struct.Struct(">??")
@@ -133,8 +135,8 @@ in file {self.file.file_path}"""
             chunk, _tleafO1_format1, context
         )
 
-    base_names_versions = [("TLeaf", 2)]
-    member_names = ["fMinimum", "fMaximum"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TLeaf", 2)]
+    member_names: typing.ClassVar[list[str]] = ["fMinimum", "fMaximum"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -157,7 +159,9 @@ class Model_TLeafO(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TLeafO`` (``numpy.bool_``).
     """
 
-    known_versions = {1: Model_TLeafO_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TLeafO_v1
+    }
 
 
 _tleafb1_format1 = struct.Struct(">bb")
@@ -198,8 +202,8 @@ in file {self.file.file_path}"""
             chunk, _tleafb1_format1, context
         )
 
-    base_names_versions = [("TLeaf", 2)]
-    member_names = ["fMinimum", "fMaximum"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TLeaf", 2)]
+    member_names: typing.ClassVar[list[str]] = ["fMinimum", "fMaximum"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -222,7 +226,9 @@ class Model_TLeafB(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TLeafB`` (``numpy.int8``).
     """
 
-    known_versions = {1: Model_TLeafB_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TLeafB_v1
+    }
 
 
 _tleafs1_format1 = struct.Struct(">hh")
@@ -263,8 +269,8 @@ in file {self.file.file_path}"""
             chunk, _tleafs1_format1, context
         )
 
-    base_names_versions = [("TLeaf", 2)]
-    member_names = ["fMinimum", "fMaximum"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TLeaf", 2)]
+    member_names: typing.ClassVar[list[str]] = ["fMinimum", "fMaximum"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -287,7 +293,9 @@ class Model_TLeafS(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TLeafS`` (``numpy.int16``).
     """
 
-    known_versions = {1: Model_TLeafS_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TLeafS_v1
+    }
 
 
 _tleafi1_format1 = struct.Struct(">ii")
@@ -328,8 +336,8 @@ in file {self.file.file_path}"""
             chunk, _tleafi1_format1, context
         )
 
-    base_names_versions = [("TLeaf", 2)]
-    member_names = ["fMinimum", "fMaximum"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TLeaf", 2)]
+    member_names: typing.ClassVar[list[str]] = ["fMinimum", "fMaximum"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -352,7 +360,9 @@ class Model_TLeafI(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TLeafI`` (``numpy.int32``).
     """
 
-    known_versions = {1: Model_TLeafI_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TLeafI_v1
+    }
 
 
 _tleafg1_format0 = struct.Struct(">qq")
@@ -393,8 +403,8 @@ in file {self.file.file_path}"""
             chunk, _tleafg1_format0, context
         )
 
-    base_names_versions = [("TLeaf", 2)]
-    member_names = ["fMinimum", "fMaximum"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TLeaf", 2)]
+    member_names: typing.ClassVar[list[str]] = ["fMinimum", "fMaximum"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
     class_rawstreamers = None
@@ -405,7 +415,9 @@ class Model_TLeafG(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TLeafG`` (``numpy.int64``).
     """
 
-    known_versions = {1: Model_TLeafG_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TLeafG_v1
+    }
 
 
 _tleafl1_format0 = struct.Struct(">qq")
@@ -446,8 +458,8 @@ in file {self.file.file_path}"""
             chunk, _tleafl1_format0, context
         )
 
-    base_names_versions = [("TLeaf", 2)]
-    member_names = ["fMinimum", "fMaximum"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TLeaf", 2)]
+    member_names: typing.ClassVar[list[str]] = ["fMinimum", "fMaximum"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -470,7 +482,9 @@ class Model_TLeafL(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TLeafL`` (``numpy.int64``).
     """
 
-    known_versions = {1: Model_TLeafL_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TLeafL_v1
+    }
 
 
 _tleaff1_format1 = struct.Struct(">ff")
@@ -511,8 +525,8 @@ in file {self.file.file_path}"""
             chunk, _tleaff1_format1, context
         )
 
-    base_names_versions = [("TLeaf", 2)]
-    member_names = ["fMinimum", "fMaximum"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TLeaf", 2)]
+    member_names: typing.ClassVar[list[str]] = ["fMinimum", "fMaximum"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -535,7 +549,9 @@ class Model_TLeafF(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TLeafF`` (``numpy.float32``).
     """
 
-    known_versions = {1: Model_TLeafF_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TLeafF_v1
+    }
 
 
 _tleafd1_format1 = struct.Struct(">dd")
@@ -576,8 +592,8 @@ in file {self.file.file_path}"""
             chunk, _tleafd1_format1, context
         )
 
-    base_names_versions = [("TLeaf", 2)]
-    member_names = ["fMinimum", "fMaximum"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TLeaf", 2)]
+    member_names: typing.ClassVar[list[str]] = ["fMinimum", "fMaximum"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -600,7 +616,9 @@ class Model_TLeafD(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TLeafD`` (``numpy.float64``).
     """
 
-    known_versions = {1: Model_TLeafD_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TLeafD_v1
+    }
 
 
 _tleafc1_format1 = struct.Struct(">ii")
@@ -641,8 +659,8 @@ in file {self.file.file_path}"""
             chunk, _tleafc1_format1, context
         )
 
-    base_names_versions = [("TLeaf", 2)]
-    member_names = ["fMinimum", "fMaximum"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TLeaf", 2)]
+    member_names: typing.ClassVar[list[str]] = ["fMinimum", "fMaximum"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -666,7 +684,9 @@ class Model_TLeafC(uproot.model.DispatchByVersion):
     strings).
     """
 
-    known_versions = {1: Model_TLeafC_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TLeafC_v1
+    }
 
 
 class Model_TLeafF16_v1(uproot.model.VersionedModel):
@@ -703,8 +723,8 @@ in file {self.file.file_path}"""
         self._members["fMinimum"] = cursor.float16(chunk, 12, context)
         self._members["fMaximum"] = cursor.float16(chunk, 12, context)
 
-    base_names_versions = [("TLeaf", 2)]
-    member_names = ["fMinimum", "fMaximum"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TLeaf", 2)]
+    member_names: typing.ClassVar[list[str]] = ["fMinimum", "fMaximum"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
 
@@ -714,7 +734,9 @@ class Model_TLeafF16(uproot.model.DispatchByVersion):
     ``Float16_t``).
     """
 
-    known_versions = {1: Model_TLeafF16_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TLeafF16_v1
+    }
 
 
 class Model_TLeafD32_v1(uproot.model.VersionedModel):
@@ -751,8 +773,8 @@ in file {self.file.file_path}"""
         self._members["fMinimum"] = cursor.double32(chunk, context)
         self._members["fMaximum"] = cursor.double32(chunk, context)
 
-    base_names_versions = [("TLeaf", 2)]
-    member_names = ["fMinimum", "fMaximum"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TLeaf", 2)]
+    member_names: typing.ClassVar[list[str]] = ["fMinimum", "fMaximum"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
 
@@ -762,7 +784,9 @@ class Model_TLeafD32(uproot.model.DispatchByVersion):
     ``Double32_t``).
     """
 
-    known_versions = {1: Model_TLeafD32_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TLeafD32_v1
+    }
 
 
 _tleafelement1_format1 = struct.Struct(">ii")
@@ -803,8 +827,8 @@ in file {self.file.file_path}"""
             chunk, _tleafelement1_format1, context
         )
 
-    base_names_versions = [("TLeaf", 2)]
-    member_names = ["fID", "fType"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TLeaf", 2)]
+    member_names: typing.ClassVar[list[str]] = ["fID", "fType"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
@@ -815,7 +839,9 @@ class Model_TLeafElement(uproot.model.DispatchByVersion):
     (arbitrary objects, associated with ``TBranchElement``).
     """
 
-    known_versions = {1: Model_TLeafElement_v1}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        1: Model_TLeafElement_v1
+    }
 
 
 uproot.classes["TLeaf"] = Model_TLeaf

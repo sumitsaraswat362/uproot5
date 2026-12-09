@@ -562,6 +562,9 @@ class TEfficiency:
         level: float = self.member("fConfLevel")
         bayesian = self._test_bit(kIsBayesian)
         weights = self._test_bit(kUseWeights)
+        total_w2: Any = None
+        aa: Any = None
+        bb: Any = None
 
         if weights:
             total_w2 = numpy.asarray(self.total.variances(flow=True), numpy.float64)

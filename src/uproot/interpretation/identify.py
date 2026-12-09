@@ -202,6 +202,8 @@ def _from_leaves(
 
     else:
         first = True
+        dims: tuple[int, ...] = ()
+        is_jagged = False
         count_branch_name = (
             branch.count_branch.name if branch.count_branch is not None else ""
         )

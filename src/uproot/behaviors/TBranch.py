@@ -1601,7 +1601,9 @@ class HasBranches(Mapping[str, Any]):
             self.num_entries, entry_start, entry_stop
         )
         decompression_executor, interpretation_executor = _regularize_executors(
-            decompression_executor, interpretation_executor, self._file
+            decompression_executor,
+            interpretation_executor,
+            cast("uproot.reading.ReadOnlyFile | None", self._file),
         )
         array_cache = _regularize_array_cache(array_cache, self._file)
 
@@ -1683,8 +1685,8 @@ class HasBranches(Mapping[str, Any]):
             frozenset(keys),
             entry_start,
             entry_stop,
-            decompression_executor,
-            interpretation_executor,
+            cast(Any, decompression_executor),
+            cast(Any, interpretation_executor),
             {"ak_add_doc": ak_add_doc, "access_log": access_log},
         )
         return awkward.from_buffers(
@@ -1818,7 +1820,9 @@ class HasBranches(Mapping[str, Any]):
             self.tree.num_entries, entry_start, entry_stop
         )
         decompression_executor, interpretation_executor = _regularize_executors(
-            decompression_executor, interpretation_executor, self._file
+            decompression_executor,
+            interpretation_executor,
+            cast("uproot.reading.ReadOnlyFile | None", self._file),
         )
         array_cache = _regularize_array_cache(array_cache, self._file)
         lib: Any = uproot.interpretation.library._regularize_library(library)
@@ -2210,7 +2214,9 @@ class HasBranches(Mapping[str, Any]):
                 self.tree.num_entries, entry_start, entry_stop
             )
             decompression_executor, interpretation_executor = _regularize_executors(
-                decompression_executor, interpretation_executor, self._file
+                decompression_executor,
+                interpretation_executor,
+                cast("uproot.reading.ReadOnlyFile | None", self._file),
             )
             lib: Any = uproot.interpretation.library._regularize_library(library)
 
@@ -2865,7 +2871,7 @@ class HasBranches(Mapping[str, Any]):
                 raise uproot.KeyInFileError(
                     original_where,
                     keys=self.keys(recursive=recursive),
-                    file_path=self._file.file_path,
+                    file_path=self._file.file_path if self._file is not None else None,
                     object_path=self.object_path,
                 ) from None
             return cast(TBranch, this)
@@ -2878,7 +2884,7 @@ class HasBranches(Mapping[str, Any]):
                 raise uproot.KeyInFileError(
                     original_where,
                     keys=self.keys(recursive=recursive),
-                    file_path=self._file.file_path,
+                    file_path=self._file.file_path if self._file is not None else None,
                     object_path=self.object_path,
                 )
 
@@ -2886,7 +2892,7 @@ class HasBranches(Mapping[str, Any]):
             raise uproot.KeyInFileError(
                 original_where,
                 keys=self.keys(recursive=recursive),
-                file_path=self._file.file_path,
+                file_path=self._file.file_path if self._file is not None else None,
                 object_path=self.object_path,
             )
 
@@ -2929,6 +2935,7 @@ class TBranch(HasBranches):
     """
 
     if TYPE_CHECKING:
+        _file: uproot.reading.ReadOnlyFile
         _interpretation: Any
         _typename: str | None
         _streamer: (
@@ -3104,7 +3111,9 @@ class TBranch(HasBranches):
             self.num_entries, entry_start, entry_stop
         )
         decompression_executor, interpretation_executor = _regularize_executors(
-            decompression_executor, interpretation_executor, self._file
+            decompression_executor,
+            interpretation_executor,
+            cast("uproot.reading.ReadOnlyFile | None", self._file),
         )
         array_cache = _regularize_array_cache(array_cache, self._file)
         lib: Any = uproot.interpretation.library._regularize_library(library)
@@ -4256,7 +4265,7 @@ in file {} at {}""".format(
                 is_jagged = True
             expression_branches.extend(expression_context[-1][1]["branches"])
 
-        c = {
+        c: dict[str, Any] = {
             "is_primary": is_primary,
             "is_cut": is_cut,
             "is_jagged": is_jagged,
@@ -4622,7 +4631,7 @@ def _ranges_or_baskets_to_arrays(
                 chunk,
                 cursor,
                 {"basket_num": basket_num},
-                hasbranches._file,
+                cast("uproot.reading.ReadOnlyFile", hasbranches._file),
                 hasbranches._file,
                 branch,
             )
@@ -4646,6 +4655,7 @@ def _ranges_or_baskets_to_arrays(
             context = dict(branch.context)
             context["forth"] = forth_context[branch.cache_key]
 
+            assert basket.data is not None
             basket_array = interpretation.basket_array(
                 basket.data,
                 basket.byte_offsets,
@@ -4696,7 +4706,9 @@ def _ranges_or_baskets_to_arrays(
     # Request all chunks and then poll notifications queue until we have all the arrays we expect
     # (a step within baskets that have already been read has nothing to request)
     if len(ranges) != 0:
-        hasbranches._file.source.chunks(ranges, notifications=notifications)
+        cast("uproot.reading.ReadOnlyFile", hasbranches._file).source.chunks(
+            ranges, notifications=notifications
+        )
 
     while len(arrays) < len(branchid_interpretation):
         obj = notifications.get()
@@ -4837,7 +4849,9 @@ def _hasbranches_num_entries_for(
                         total_bytes += branch.basket_uncompressed_bytes(basket_num)
                 start = stop
 
-    total_bytes += _basket_keys_uncompressed_bytes(hasbranches._file, normal_baskets)
+    total_bytes += _basket_keys_uncompressed_bytes(
+        cast("uproot.reading.ReadOnlyFile", hasbranches._file), normal_baskets
+    )
 
     total_entries = entry_stop - entry_start
     if total_bytes == 0:

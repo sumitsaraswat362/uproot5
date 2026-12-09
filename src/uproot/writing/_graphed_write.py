@@ -34,6 +34,7 @@ import functools
 import inspect
 import os
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 from fsspec.core import url_to_fs
 from fsspec.implementations.local import LocalFileSystem
@@ -41,13 +42,18 @@ from fsspec.implementations.local import LocalFileSystem
 import uproot
 from uproot.writing._dask_write import ak_to_root
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+
+    from fsspec import AbstractFileSystem
+
 
 # ---- module-level so a spawned ProcessPoolExecutor worker can pickle/import them --------------
-def _default_field_name(outer, inner):
+def _default_field_name(outer: str, inner: str) -> str:
     return inner if outer == "" else outer + "_" + inner
 
 
-def _default_counter_name(counted):
+def _default_counter_name(counted: str) -> str:
     return "n" + counted
 
 
@@ -66,17 +72,17 @@ class _RootCodec:
     storage_options: object
 
     @classmethod
-    def of(cls, arguments):
+    def of(cls, arguments: Mapping[str, Any]) -> _RootCodec:
         """The codec for a writer's keyword ``arguments`` (its ``locals()``)."""
         return cls(**{field: arguments[field] for field in cls.__dataclass_fields__})
 
-    def __call__(self, value, path, kv):
+    def __call__(self, value: Any, path: Any, kv: Any) -> None:
         ak_to_root(path, value, **vars(self))
 
 
-def _reported(fs, root):
+def _reported(fs: AbstractFileSystem, root: str) -> str:
     """A local destination reports plain paths; a remote one its full URLs."""
-    return root if isinstance(fs, LocalFileSystem) else fs.unstrip_protocol(root)
+    return root if isinstance(fs, LocalFileSystem) else str(fs.unstrip_protocol(root))
 
 
 @dataclass(frozen=True)
@@ -85,10 +91,10 @@ class _PartName:
     partition's blind step, derived from the partition alone (``graphed.write.blind_part_index``).
     """
 
-    bases: tuple
+    bases: tuple[Any, ...]
     prefix: str
 
-    def __call__(self, partition):
+    def __call__(self, partition: Any) -> str:
         graphed = uproot.extras.graphed()
 
         index = graphed.write.blind_part_index(partition, dict(self.bases))
@@ -96,20 +102,20 @@ class _PartName:
 
 
 def _write_partition(
-    partition,
-    resources,
+    partition: Any,
+    resources: Any,
     *,
-    destination,
-    sep,
-    name,
-    codec,
-    columns,
-    compiled,
-    backend,
-    externals,
-    source,
-    source_name,
-):
+    destination: str,
+    sep: str,
+    name: Callable[[Any], str],
+    codec: _RootCodec,
+    columns: Iterable[str],
+    compiled: Any,
+    backend: Any,
+    externals: Iterable[tuple[Any, Any]],
+    source: Any,
+    source_name: str,
+) -> list[str]:
     """Read this blind partition's chunk (file opened once per worker), EVALUATE the compiled
     graph over it, and write the evaluated record's fields as ``TBranches`` of its own part file,
     REPORTING the written path. An empty resolved step, or a file without the tree
@@ -134,7 +140,7 @@ def _write_partition(
     return [path]
 
 
-def _refuse_non_record(array, what):
+def _refuse_non_record(array: Any, what: str) -> None:
     if not isinstance(array, uproot.extras.graphed().Array):
         raise TypeError(f"{what} expects a uproot.graphed Array")
     if not array.session.form(array).tt.fields:
@@ -145,20 +151,20 @@ def _refuse_non_record(array, what):
 
 
 def root_write(
-    array,
-    destination,
+    array: Any,
+    destination: Any,
     *,
-    name,
-    tree_name="tree",
-    title="",
-    field_name=_default_field_name,
-    initial_basket_capacity=10,
-    counter_name=_default_counter_name,
-    resize_factor=10.0,
-    compression="zlib",
-    compression_level=1,
-    storage_options=None,
-):
+    name: Callable[[Any], str],
+    tree_name: str = "tree",
+    title: str = "",
+    field_name: Callable[[str, str], str] = _default_field_name,
+    initial_basket_capacity: int = 10,
+    counter_name: Callable[[str], str] = _default_counter_name,
+    resize_factor: float = 10.0,
+    compression: str = "zlib",
+    compression_level: int = 1,
+    storage_options: dict[str, Any] | None = None,
+) -> Any:
     """
     Args:
         array (``graphed.Array``): A record whose fields become the ``TBranches``, as in
@@ -198,7 +204,7 @@ def root_write(
     )
 
 
-def _select_executor(executor, max_workers, tasks):
+def _select_executor(executor: str | Any, max_workers: int | None, tasks: int) -> Any:
     if isinstance(executor, str):
         graphed_executors = uproot.extras.graphed_executors()
 
@@ -219,7 +225,7 @@ def _select_executor(executor, max_workers, tasks):
     return executor(**{_worker_keyword(executor): max_workers})
 
 
-def _worker_keyword(cls):
+def _worker_keyword(cls: type[Any]) -> str:
     # graphed-executors renamed max_workers= to workers= after 0.0.7; an __init__ forwarding
     # **kwargs names neither, so the first __init__ in the MRO that names one decides
     for base in cls.__mro__[:-1]:
@@ -237,25 +243,25 @@ def _worker_keyword(cls):
 
 
 def graphed_write(
-    array,
-    destination,
+    array: Any,
+    destination: Any,
     *,
-    steps_per_file=1,
-    prefix=None,
-    tree_name="tree",
-    title="",
-    field_name=_default_field_name,
-    initial_basket_capacity=10,
-    counter_name=_default_counter_name,
-    resize_factor=10.0,
-    compression="zlib",
-    compression_level=1,
-    storage_options=None,
-    compute=True,
-    executor="process",
-    max_workers=None,
-    backend=None,
-):
+    steps_per_file: int = 1,
+    prefix: str | None = None,
+    tree_name: str = "tree",
+    title: str = "",
+    field_name: Callable[[str, str], str] = _default_field_name,
+    initial_basket_capacity: int = 10,
+    counter_name: Callable[[str], str] = _default_counter_name,
+    resize_factor: float = 10.0,
+    compression: str = "zlib",
+    compression_level: int = 1,
+    storage_options: dict[str, Any] | None = None,
+    compute: bool = True,
+    executor: str | Any = "process",
+    max_workers: int | None = None,
+    backend: Any = None,
+) -> Any:
     """
     Args:
         array (``graphed.Array``): A record recorded over a ``uproot.graphed`` source — its fields
@@ -311,7 +317,8 @@ def graphed_write(
             "partition alone); 'files' with explicit 'steps' cannot be written — use "
             "steps_per_file"
         )
-    listed, seen_inodes = {}, {}  # canonical file -> {canonical tree: input as given}
+    listed: dict[str, dict[str, tuple[str, str]]] = {}
+    seen_inodes: dict[tuple[int, int], str] = {}
     for file_path, object_path, _ in source._file_tree:
         canon = uproot._util.canonical_path(file_path, seen_inodes=seen_inodes)
         tree = uproot._util.canonical_object_path(object_path)

@@ -369,7 +369,7 @@ def maybe_custom_classes(
         return custom_classes
 
 
-def unknown_class(classname: str, version: int | None = None) -> type[Model]:
+def unknown_class(classname: str, version: int | str | None = None) -> type[Model]:
     """
     Returns the placeholder class for a ``classname`` whose streamer could not
     be found, creating it (and adding it to ``uproot.unknown_classes``) if it's
@@ -1297,7 +1297,7 @@ class DispatchByVersion:
     """
 
     if TYPE_CHECKING:
-        known_versions: dict[int, type[Any]]
+        known_versions: ClassVar[dict[int, type[VersionedModel]]]
 
     @classmethod
     def awkward_form(
@@ -1384,7 +1384,9 @@ class DispatchByVersion:
         return version in cls.known_versions
 
     @classmethod
-    def new_class(cls, file: uproot.reading.ReadOnlyFile, version: int) -> type[Any]:
+    def new_class(
+        cls, file: uproot.reading.ReadOnlyFile, version: int | str
+    ) -> type[Any]:
         """
         Uses ``file`` to create a new class for a specified ``version``.
 

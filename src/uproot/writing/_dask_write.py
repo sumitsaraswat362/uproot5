@@ -1,14 +1,17 @@
 from __future__ import annotations
 
-__lazy_modules__ = {"fsspec", "fsspec.core", "math", "typing"}
+__lazy_modules__ = {"fsspec", "fsspec.core", "math"}
 
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fsspec import AbstractFileSystem
 from fsspec.core import url_to_fs
 
 import uproot
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class _ToROOTFn:
@@ -18,9 +21,9 @@ class _ToROOTFn:
         path: str,
         npartitions: int,
         prefix: str | None = None,
-        storage_options: dict | None = None,
+        storage_options: dict[str, Any] | None = None,
         **kwargs: Any,
-    ):
+    ) -> None:
         self.fs = fs
         self.path = path
         self.prefix = prefix
@@ -34,7 +37,7 @@ class _ToROOTFn:
         )
         self.kwargs = kwargs
 
-    def __call__(self, data, block_index):
+    def __call__(self, data: Any, block_index: tuple[int, ...]) -> None:
         filename = f"part{str(block_index[0]).zfill(self.zfill)}.root"
         if self.prefix is not None:
             filename = f"{self.prefix}-{filename}"
@@ -45,20 +48,22 @@ class _ToROOTFn:
 
 
 def dask_write(
-    array,
-    destination,
-    compute=True,
-    storage_options=None,
+    array: Any,
+    destination: Any,
+    compute: bool = True,
+    storage_options: dict[str, Any] | None = None,
     prefix: str | None = None,
-    tree_name="tree",
-    title="",
-    field_name=lambda outer, inner: inner if outer == "" else outer + "_" + inner,
-    initial_basket_capacity=10,
-    counter_name=lambda counted: "n" + counted,
-    resize_factor=10.0,
-    compression="zlib",
-    compression_level=1,
-):
+    tree_name: str = "tree",
+    title: str = "",
+    field_name: Callable[[str, str], str] = (
+        lambda outer, inner: inner if outer == "" else outer + "_" + inner
+    ),
+    initial_basket_capacity: int = 10,
+    counter_name: Callable[[str], str] = lambda counted: "n" + counted,
+    resize_factor: float = 10.0,
+    compression: str = "zlib",
+    compression_level: int = 1,
+) -> Any:
     """
     Args:
         array (`dask_awkward.Array`): The :obj:`dask_awkward.Array` collection to write to disk.
@@ -140,25 +145,25 @@ def dask_write(
     )
     out = new_scalar_object(graph, final_name, dtype="f8")
     if compute:
-        out.compute()
+        out.compute()  # type: ignore[no-untyped-call]
         return None
     else:
         return out
 
 
 def ak_to_root(
-    destination,
-    array,
-    tree_name,
-    compression,
-    compression_level,
-    title,
-    counter_name,
-    field_name,
-    initial_basket_capacity,
-    resize_factor,
-    storage_options,
-):
+    destination: Any,
+    array: Any,
+    tree_name: str,
+    compression: str,
+    compression_level: int,
+    title: str,
+    counter_name: Callable[[str], str],
+    field_name: Callable[[str, str], str],
+    initial_basket_capacity: int,
+    resize_factor: float,
+    storage_options: dict[str, Any] | None,
+) -> None:
     if compression in ("LZMA", "lzma"):
         compression_code = uproot.const.kLZMA
     elif compression in ("ZLIB", "zlib"):
@@ -197,6 +202,6 @@ def ak_to_root(
         out_file.close()
 
 
-def none_to_none(*_):
+def none_to_none(*_: Any) -> None:
     """Dummy reduction function where write tasks produce no metadata"""
     return

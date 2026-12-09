@@ -22,6 +22,7 @@ Thus, the structure of the cascade tree must be carefully laid out.
 from __future__ import annotations
 
 __lazy_modules__ = {
+    "collections.abc",
     "datetime",
     "math",
     "numpy",
@@ -39,6 +40,8 @@ import math
 import os.path
 import struct
 import uuid
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy
 
@@ -50,6 +53,16 @@ import uproot.serialization
 import uproot.source.chunk
 import uproot.source.cursor
 import uproot.streamers
+
+if TYPE_CHECKING:
+    from uuid import UUID
+
+    import awkward
+    import numpy.typing as npt
+
+    import uproot.sink.file
+    import uproot.writing._cascadentuple
+    import uproot.writing._cascadetree
 
 
 class CascadeLeaf:
@@ -72,41 +85,41 @@ class CascadeLeaf:
     See :doc:`uproot.writing._cascade` for a general overview.
     """
 
-    def __init__(self, location, allocation):
-        self._location = location
-        self._allocation = allocation
+    def __init__(self, location: int | None, allocation: int | None) -> None:
+        self._location: int | None = location
+        self._allocation: int | None = allocation
         self._file_dirty = True
 
     @property
-    def location(self):
+    def location(self) -> int | None:
         return self._location
 
     @location.setter
-    def location(self, value):
+    def location(self, value: int | None) -> None:
         if self._location != value:
             self._file_dirty = True
             self._location = value
 
     @property
-    def allocation(self):
+    def allocation(self) -> int:
         if self._allocation is None:
             self._allocation = self.num_bytes
         return self._allocation
 
     @property
-    def num_bytes(self):
+    def num_bytes(self) -> int:
         return len(self.serialize())
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         raise AssertionError("CascadeLeaf is abstract; 'serialize' must be overloaded")
 
     @classmethod
-    def deserialize(cls, raw_bytes, location):
+    def deserialize(cls, raw_bytes: bytes, location: int) -> Any:
         raise AssertionError(
             "CascadeLeaf is abstract; 'deserialize' must be overloaded"
         )
 
-    def write(self, sink):
+    def write(self, sink: uproot.sink.file.FileSink) -> None:
         if self._file_dirty:
             if self._location is None:
                 raise RuntimeError(
@@ -135,13 +148,13 @@ class CascadeNode:
     See :doc:`uproot.writing._cascade` for a general overview.
     """
 
-    def __init__(self, *dependencies):
-        self._dependencies = dependencies
+    def __init__(self, *dependencies: CascadeLeaf | CascadeNode) -> None:
+        self._dependencies: tuple[CascadeLeaf | CascadeNode, ...] = dependencies
 
-    def more_dependencies(self, *dependencies):
+    def more_dependencies(self, *dependencies: CascadeLeaf | CascadeNode) -> None:
         self._dependencies = self._dependencies + dependencies
 
-    def write(self, sink):
+    def write(self, sink: uproot.sink.file.FileSink) -> None:
         for dependency in self._dependencies:
             dependency.write(sink)
 
@@ -159,26 +172,26 @@ class String(CascadeLeaf):
     4-byte length.
     """
 
-    def __init__(self, location, string):
+    def __init__(self, location: int | None, string: str) -> None:
         super().__init__(location, None)
         self._string = string
         self._serialization = uproot.serialization.string(self._string)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._location}, {self._string!r})"
 
     @property
-    def string(self):
+    def string(self) -> str:
         return self._string
 
-    def copy_to(self, location):
+    def copy_to(self, location: int | None) -> String:
         return String(location, self._string)
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         return self._serialization
 
     @classmethod
-    def deserialize(cls, raw_bytes, location):
+    def deserialize(cls, raw_bytes: bytes, location: int) -> tuple[String, int]:
         num_bytes = ord(raw_bytes[:1])
         position = 1
         if num_bytes == 255:
@@ -207,18 +220,18 @@ class Key(CascadeLeaf):
 
     def __init__(
         self,
-        location,
-        uncompressed_bytes,
-        compressed_bytes,
-        classname,
-        name,
-        title,
-        cycle,
-        parent_location,
-        seek_location,
-        created_on=None,
-        big=None,
-    ):
+        location: int | None,
+        uncompressed_bytes: int | None,
+        compressed_bytes: int | None,
+        classname: String,
+        name: String,
+        title: String,
+        cycle: int,
+        parent_location: int | None,
+        seek_location: int | None,
+        created_on: datetime.datetime | None = None,
+        big: bool | None = None,
+    ) -> None:
         super().__init__(location, None)
         self._uncompressed_bytes = uncompressed_bytes
         self._compressed_bytes = compressed_bytes
@@ -231,19 +244,19 @@ class Key(CascadeLeaf):
         self._created_on = datetime.datetime.now() if created_on is None else created_on
         self._big = big
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._location}, {self._uncompressed_bytes}, {self._compressed_bytes}, {self._classname!r}, {self._name!r}, {self._title!r}, {self._cycle}, {self._parent_location}, {self._seek_location})"
 
     @property
-    def allocation(self):
+    def allocation(self) -> int:
         return self.num_bytes
 
     @property
-    def location(self):
+    def location(self) -> int | None:
         return self._location
 
     @location.setter
-    def location(self, value):
+    def location(self, value: int | None) -> None:
         if self._location != value:
             self._file_dirty = True
             if self._big is False:
@@ -252,64 +265,64 @@ class Key(CascadeLeaf):
             self._location = value
 
     @property
-    def uncompressed_bytes(self):
+    def uncompressed_bytes(self) -> int | None:
         return self._uncompressed_bytes
 
     @uncompressed_bytes.setter
-    def uncompressed_bytes(self, value):
+    def uncompressed_bytes(self, value: int | None) -> None:
         if self._uncompressed_bytes != value:
             self._file_dirty = True
             self._uncompressed_bytes = value
 
     @property
-    def compressed_bytes(self):
+    def compressed_bytes(self) -> int | None:
         return self._compressed_bytes
 
     @compressed_bytes.setter
-    def compressed_bytes(self, value):
+    def compressed_bytes(self, value: int | None) -> None:
         if self._compressed_bytes != value:
             self._file_dirty = True
             self._compressed_bytes = value
 
     @property
-    def classname(self):
+    def classname(self) -> String:
         return self._classname
 
     @property
-    def name(self):
+    def name(self) -> String:
         return self._name
 
     @property
-    def title(self):
+    def title(self) -> String:
         return self._title
 
     @property
-    def cycle(self):
+    def cycle(self) -> int:
         return self._cycle
 
     @property
-    def parent_location(self):
+    def parent_location(self) -> int | None:
         return self._parent_location
 
     @parent_location.setter
-    def parent_location(self, value):
+    def parent_location(self, value: int | None) -> None:
         if self._parent_location != value:
             self._file_dirty = True
             self._big = None
             self._parent_location = value
 
     @property
-    def seek_location(self):
+    def seek_location(self) -> int | None:
         return self._seek_location
 
     @seek_location.setter
-    def seek_location(self, value):
+    def seek_location(self, value: int | None) -> None:
         if self._seek_location != value:
             self._file_dirty = True
             self._big = None
             self._seek_location = value
 
-    def copy_to(self, location):
+    def copy_to(self, location: int) -> Key:
         position = location + self.num_bytes
         classname = self._classname.copy_to(position)
 
@@ -320,12 +333,12 @@ class Key(CascadeLeaf):
         title = self._title.copy_to(position)
 
         if self._seek_location is not None:
-            location = self._seek_location
+            copy_location: int | None = self._seek_location
         else:
-            location = self._location
+            copy_location = self._location
 
         return Key(
-            location,
+            copy_location,
             self._uncompressed_bytes,
             self._compressed_bytes,
             classname,
@@ -333,29 +346,32 @@ class Key(CascadeLeaf):
             title,
             self._cycle,
             self._parent_location,
-            location,
+            copy_location,
             created_on=self._created_on,
             big=self._big,
         )
 
     @property
-    def big(self):
+    def big(self) -> bool:
         if self._big is not None:
             return self._big
         elif self._seek_location is not None:
-            return (
-                self._seek_location >= uproot.const.kStartBigFile
-                or self._parent_location >= uproot.const.kStartBigFile
+            return self._seek_location >= uproot.const.kStartBigFile or (
+                self._parent_location is not None
+                and self._parent_location >= uproot.const.kStartBigFile
             )
         else:
             return (
                 self._location is None
                 or self._location >= uproot.const.kStartBigFile
-                or self._parent_location >= uproot.const.kStartBigFile
+                or (
+                    self._parent_location is not None
+                    and self._parent_location >= uproot.const.kStartBigFile
+                )
             )
 
     @property
-    def num_bytes(self):
+    def num_bytes(self) -> int:
         if self.big:
             return (
                 uproot.reading._key_format_big.size
@@ -371,7 +387,7 @@ class Key(CascadeLeaf):
                 + self._title.allocation
             )
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         if self._seek_location is None and self._location is None:
             raise RuntimeError(
                 "can't serialize key because location is unknown:\n\n    " + repr(self)
@@ -385,19 +401,19 @@ class Key(CascadeLeaf):
             version = self.class_version
 
         if self._seek_location is not None:
-            location = self._seek_location
+            key_location: int | None = self._seek_location
         else:
-            location = self._location
+            key_location = self._location
 
         return (
             format.pack(
-                self._compressed_bytes + self.num_bytes,  # fNbytes
+                (self._compressed_bytes or 0) + self.num_bytes,  # fNbytes
                 version,  # fVersion
                 self._uncompressed_bytes,  # fObjlen
                 uproot._util.datetime_to_code(self._created_on),  # fDatime
                 self.num_bytes,  # fKeylen
                 self._cycle,  # fCycle
-                location,  # fSeekKey
+                key_location,  # fSeekKey
                 self._parent_location,  # fSeekPdir
             )
             + self._classname.serialize()
@@ -406,7 +422,13 @@ class Key(CascadeLeaf):
         )
 
     @classmethod
-    def deserialize(cls, raw_bytes, location, in_path, is_directory_key=False):
+    def deserialize(  # type: ignore[override]
+        cls,
+        raw_bytes: bytes,
+        location: int,
+        in_path: str,
+        is_directory_key: bool = False,
+    ) -> Key:
         (
             fNbytes,
             version,
@@ -477,7 +499,7 @@ _free_format_small = struct.Struct(">HII")
 _free_format_big = struct.Struct(">HQQ")
 
 
-def _slices_bytes(slices):
+def _slices_bytes(slices: Sequence[tuple[int, int]]) -> int:
     total = 0
     for _, stop in slices:
         if stop - 1 >= uproot.const.kStartBigFile:
@@ -487,7 +509,11 @@ def _slices_bytes(slices):
     return total
 
 
-def _free_segments_num_bytes(slices, file_end, data_location=0):
+def _free_segments_num_bytes(
+    slices: Sequence[tuple[int, int]],
+    file_end: int | None,
+    data_location: int | None = 0,
+) -> int:
     total = _slices_bytes(slices)
 
     if file_end is None:
@@ -506,58 +532,61 @@ class FreeSegmentsData(CascadeLeaf):
 
     class_version = 1
 
-    def __init__(self, location, slices, end):
+    def __init__(
+        self, location: int | None, slices: tuple[tuple[int, int], ...], end: int | None
+    ) -> None:
         super().__init__(location, None)
         self._slices = slices
         self._end = end
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._location}, {self._slices}, {self._end})"
 
     @property
-    def slices(self):
+    def slices(self) -> tuple[tuple[int, int], ...]:
         return self._slices
 
     @slices.setter
-    def slices(self, value):
+    def slices(self, value: tuple[tuple[int, int], ...]) -> None:
         if self._slices != value:
             self._file_dirty = True
             self._allocation = None
             self._slices = value
 
     @property
-    def end(self):
+    def end(self) -> int:
+        assert self._end is not None
         return self._end
 
     @end.setter
-    def end(self, value):
+    def end(self, value: int) -> None:
         if self._end != value:
             self._file_dirty = True
             self._allocation = None
             self._end = value
 
     @property
-    def allocation(self):
+    def allocation(self) -> int:
         if self._allocation is None:
             self._allocation = self.num_bytes
         return self._allocation
 
     @allocation.setter
-    def allocation(self, value):
+    def allocation(self, value: int | None) -> None:
         if self._allocation != value:
             self._file_dirty = True
             self._allocation = value
 
     @property
-    def num_bytes(self):
+    def num_bytes(self) -> int:
         return _free_segments_num_bytes(self._slices, self._end, self._location)
 
-    def required_end(self, data_location):
+    def required_end(self, data_location: int) -> int:
         return data_location + _free_segments_num_bytes(
             self._slices, None, data_location
         )
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         pairs = []
         for start, stop in self._slices:
             if stop - 1 < uproot.const.kStartBigFile:
@@ -569,7 +598,7 @@ class FreeSegmentsData(CascadeLeaf):
                     _free_format_big.pack(self.class_version + 1000, start, stop - 1)
                 )
 
-        if self._end < uproot.const.kStartBigFile:
+        if self._end is None or self._end < uproot.const.kStartBigFile:
             pairs.append(
                 _free_format_small.pack(
                     self.class_version, self._end, uproot.const.kStartBigFile
@@ -586,7 +615,14 @@ class FreeSegmentsData(CascadeLeaf):
         return b"".join(pairs)
 
     @classmethod
-    def deserialize(cls, raw_bytes, location, num_bytes, num_slices, in_path):
+    def deserialize(  # type: ignore[override]
+        cls,
+        raw_bytes: bytes,
+        location: int,
+        num_bytes: int,
+        num_slices: int,
+        in_path: str,
+    ) -> FreeSegmentsData:
         slices = []
         position = 0
 
@@ -642,34 +678,37 @@ class FreeSegments(CascadeNode):
     See `ROOT TFree specification <https://github.com/root-project/root/blob/master/io/doc/TFile/freesegments.md>`__.
     """
 
-    def __init__(self, key, data, fileheader):
+    def __init__(
+        self, key: Key, data: FreeSegmentsData, fileheader: FileHeader
+    ) -> None:
         super().__init__(key, data, fileheader)
         self._key = key
         self._data = data
         self._fileheader = fileheader
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._key}, {self._data}, {self._fileheader})"
 
     @property
-    def key(self):
+    def key(self) -> Key:
         return self._key
 
     @property
-    def data(self):
+    def data(self) -> FreeSegmentsData:
         return self._data
 
     @property
-    def fileheader(self):
+    def fileheader(self) -> FileHeader:
         return self._fileheader
 
     @property
-    def at_end(self):
+    def at_end(self) -> bool:
+        assert self._key.location is not None
         end_of_record = self._key.location + self._key.num_bytes + self._data.allocation
         assert end_of_record <= self._data.end
         return end_of_record == self._data.end
 
-    def allocate(self, num_bytes, dry_run=False):
+    def allocate(self, num_bytes: int, dry_run: bool = False) -> int:
         slices = self._data.slices
         for i, (start, stop) in enumerate(slices):
             if stop - start == num_bytes:
@@ -693,6 +732,7 @@ class FreeSegments(CascadeNode):
         if self.at_end:
             # The new object can take FreeSegments's spot; FreeSegments will
             # move to stay at the end.
+            assert self._key.location is not None
             out = self._key.location
             if not dry_run:
                 self._key.location = self._key.location + num_bytes
@@ -710,7 +750,10 @@ class FreeSegments(CascadeNode):
             return out
 
     @staticmethod
-    def _merge_slices(slices, new_intervals):
+    def _merge_slices(
+        slices: tuple[tuple[int, int], ...],
+        new_intervals: Iterable[tuple[int, int]],
+    ) -> tuple[tuple[int, int], ...]:
         valid_new = [
             (int(start), int(stop)) for start, stop in new_intervals if start < stop
         ]
@@ -749,14 +792,18 @@ class FreeSegments(CascadeNode):
         return tuple(merged)
 
     @staticmethod
-    def _another_slice(slices, original_start, original_stop):
+    def _another_slice(
+        slices: tuple[tuple[int, int], ...],
+        original_start: int,
+        original_stop: int,
+    ) -> tuple[tuple[int, int], ...]:
         return FreeSegments._merge_slices(slices, [(original_start, original_stop)])
 
     @staticmethod
-    def _slices_bytes(slices):
+    def _slices_bytes(slices: Sequence[tuple[int, int]]) -> int:
         return _slices_bytes(slices)
 
-    def release_many(self, intervals):
+    def release_many(self, intervals: Sequence[tuple[int, int]]) -> None:
         if not intervals:
             return
 
@@ -765,6 +812,7 @@ class FreeSegments(CascadeNode):
             return
 
         if self.at_end:
+            assert self._key.location is not None
             self._data.slices = new_slices
             self._data.end = self._data.required_end(
                 self._key.location + self._key.num_bytes
@@ -784,6 +832,7 @@ class FreeSegments(CascadeNode):
             # The FreeSegments record needs to move, opening up yet another slice.
             # Move it to the end (regardless of whether there is now enough room
             # to put it elsewhere; we like keeping it at the end).
+            assert self._key.location is not None
             self._data.slices = self._merge_slices(
                 new_slices,
                 [
@@ -802,10 +851,11 @@ class FreeSegments(CascadeNode):
             self._key.uncompressed_bytes = self._data.allocation
             self._key.compressed_bytes = self._key.uncompressed_bytes
 
-    def release(self, start, stop):
+    def release(self, start: int, stop: int) -> None:
         self.release_many([(start, stop)])
 
-    def write(self, sink):
+    def write(self, sink: uproot.sink.file.FileSink) -> None:
+        assert self._key.location is not None
         self._key.uncompressed_bytes = self._data.allocation
         self._key.compressed_bytes = self._key.uncompressed_bytes
         self._data.location = self._key.location + self._key.allocation
@@ -828,39 +878,44 @@ class TListHeader(CascadeLeaf):
 
     class_version = 5
 
-    def __init__(self, location, data_bytes, num_entries):
+    def __init__(
+        self, location: int | None, data_bytes: int | None, num_entries: int | None
+    ) -> None:
         super().__init__(location, _tlistheader_format.size)
         self._data_bytes = data_bytes
         self._num_entries = num_entries
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._location}, {self._data_bytes}, {self._num_entries})"
 
     @property
-    def data_bytes(self):
+    def data_bytes(self) -> int:
+        assert self._data_bytes is not None
         return self._data_bytes
 
     @data_bytes.setter
-    def data_bytes(self, value):
+    def data_bytes(self, value: int | None) -> None:
         if self._data_bytes != value:
             self._file_dirty = True
             self._data_bytes = value
 
     @property
-    def num_entries(self):
+    def num_entries(self) -> int:
+        assert self._num_entries is not None
         return self._num_entries
 
     @num_entries.setter
-    def num_entries(self, value):
+    def num_entries(self, value: int | None) -> None:
         if self._num_entries != value:
             self._file_dirty = True
             self._num_entries = value
 
     @property
-    def num_bytes(self):
+    def num_bytes(self) -> int:
         return _tlistheader_format.size
 
-    def serialize(self):
+    def serialize(self) -> bytes:
+        assert self._data_bytes is not None
         return _tlistheader_format.pack(
             numpy.uint32(self._data_bytes - 4) | uproot.const.kByteCountMask,
             self.class_version,
@@ -879,29 +934,35 @@ class RawStreamerInfo(CascadeLeaf):
     :doc:`uproot.streamers.Model_TStreamerInfo`.
     """
 
-    def __init__(self, location, serialization, name, class_version):
+    def __init__(
+        self,
+        location: int | None,
+        serialization: bytes,
+        name: str,
+        class_version: int,
+    ) -> None:
         super().__init__(location, len(serialization))
         self._serialization = serialization
         self._name = name
         self._class_version = class_version
 
     @property
-    def name(self):
+    def name(self) -> str:
         return self._name
 
     @property
-    def class_version(self):
+    def class_version(self) -> int:
         return self._class_version
 
-    def __repr__(self):
-        return f"{type(self).__name__}({self._location}, {self._serialization}, {self._name!r}, {self._class_version})"
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self._location}, {self._serialization!r}, {self._name!r}, {self._class_version})"
 
-    def copy_to(self, location):
+    def copy_to(self, location: int | None) -> RawStreamerInfo:
         return RawStreamerInfo(
             location, self._serialization, self._name, self._class_version
         )
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         return self._serialization
 
 
@@ -914,17 +975,17 @@ class RawTListOfStrings(CascadeLeaf):
     does need to pass them on when updating a preexisting file.
     """
 
-    def __init__(self, location, serialization):
+    def __init__(self, location: int | None, serialization: bytes) -> None:
         super().__init__(location, len(serialization))
         self._serialization = serialization
 
-    def __repr__(self):
-        return f"{type(self).__name__}({self._location}, {self._serialization})"
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self._location}, {self._serialization!r})"
 
-    def copy_to(self, location):
+    def copy_to(self, location: int | None) -> RawTListOfStrings:
         return RawTListOfStrings(location, self._serialization)
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         return self._serialization
 
 
@@ -935,7 +996,14 @@ class TListOfStreamers(CascadeNode):
     (And sometimes a nested TList of TStrings, see :doc:`uproot.writing._cascade.RawTListOfStrings`.)
     """
 
-    def __init__(self, allocation, key, header, rawstreamers, freesegments):
+    def __init__(
+        self,
+        allocation: int,
+        key: Key,
+        header: TListHeader,
+        rawstreamers: list[RawStreamerInfo | RawTListOfStrings],
+        freesegments: FreeSegments,
+    ) -> None:
         super().__init__(freesegments, key, header, *rawstreamers)
         self._allocation = allocation
         self._key = key
@@ -948,30 +1016,35 @@ class TListOfStreamers(CascadeNode):
             if not isinstance(x, RawTListOfStrings)
         }
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._allocation}, {self._key}, {self._header}, {self._rawstreamers}, {self._freesegments})"
 
     @property
-    def allocation(self):
+    def allocation(self) -> int:
         return self._allocation
 
     @property
-    def num_bytes(self):
+    def num_bytes(self) -> int:
         return self._header.num_bytes + sum(x.num_bytes for x in self._rawstreamers)
 
     @property
-    def key(self):
+    def key(self) -> Key:
         return self._key
 
     @property
-    def header(self):
+    def header(self) -> TListHeader:
         return self._header
 
     @property
-    def freesegments(self):
+    def freesegments(self) -> FreeSegments:
         return self._freesegments
 
-    def update_streamers(self, sink, streamers, flush=True):
+    def update_streamers(
+        self,
+        sink: uproot.sink.file.FileSink,
+        streamers: Iterable[uproot.streamers.Model_TStreamerInfo | RawStreamerInfo],
+        flush: bool = True,
+    ) -> None:
         # check them all before adding any, so that a rejected batch changes nothing
         streamers = list(streamers)
         for streamer in streamers:
@@ -984,6 +1057,7 @@ class TListOfStreamers(CascadeNode):
 
         where = len(self._rawstreamers)
 
+        assert self._key.location is not None
         for streamer in streamers:
             pair = (streamer.name, streamer.class_version)
             if pair not in self._lookup:
@@ -1011,10 +1085,12 @@ class TListOfStreamers(CascadeNode):
 
         if flush:
             self.write(sink)
+            assert self._freesegments.fileheader.end is not None
             sink.set_file_length(self._freesegments.fileheader.end)
             sink.flush()
 
-    def _reallocate(self, self_num_bytes):
+    def _reallocate(self, self_num_bytes: int) -> None:
+        assert self._key.location is not None
         original_start = self._key.location
         original_stop = self._key.location + self._key.allocation + self._allocation
 
@@ -1028,11 +1104,12 @@ class TListOfStreamers(CascadeNode):
 
         self._freesegments.release(original_start, original_stop)
 
-    def write(self, sink):
+    def write(self, sink: uproot.sink.file.FileSink) -> None:
         self_num_bytes = self.num_bytes
         if self_num_bytes > self.allocation:
             self._reallocate(self_num_bytes)
 
+        assert self._key.location is not None
         position = afterkey = self._key.location + self._key.num_bytes
 
         self._header.location = position
@@ -1055,14 +1132,26 @@ class TListOfStreamers(CascadeNode):
         super().write(sink)
 
     @classmethod
-    def deserialize(cls, raw_bytes, location, key, freesegments, file_path, uuid):
+    def deserialize(
+        cls,
+        raw_bytes: bytes,
+        location: int,
+        key: Key,
+        freesegments: FreeSegments,
+        file_path: str | None,
+        uuid: UUID,
+    ) -> tuple[TListOfStreamers, uproot.models.TList.Model_TList]:
         readforupdate = _ReadForUpdate(file_path, uuid)
 
-        chunk = uproot.source.chunk.Chunk.wrap(readforupdate, raw_bytes)
+        chunk = uproot.source.chunk.Chunk.wrap(
+            cast(uproot.source.chunk.Source, readforupdate), raw_bytes
+        )
 
         if key.compressed_bytes == key.uncompressed_bytes:
             uncompressed = chunk
         else:
+            assert key.compressed_bytes is not None
+            assert key.uncompressed_bytes is not None
             uncompressed = uproot.compression.decompress(
                 chunk,
                 uproot.source.cursor.Cursor(0),
@@ -1075,14 +1164,15 @@ class TListOfStreamers(CascadeNode):
             uncompressed,
             uproot.source.cursor.Cursor(0, origin=-key.num_bytes),
             {},
-            readforupdate,
-            readforupdate,
+            cast(uproot.reading.ReadOnlyFile, readforupdate),
+            cast(uproot.reading.CommonFileMethods, readforupdate),
             None,
         )
 
+        assert key.uncompressed_bytes is not None
         header = TListHeader(location, key.uncompressed_bytes, len(tlist))
 
-        rawstreamers = []
+        rawstreamers: list[RawStreamerInfo | RawTListOfStrings] = []
 
         for (start, stop), streamer in zip(tlist.byte_ranges, tlist, strict=True):
             if isinstance(streamer, uproot.streamers.Model_TStreamerInfo):
@@ -1103,6 +1193,7 @@ class TListOfStreamers(CascadeNode):
                     )
                 )
 
+        assert key.compressed_bytes is not None
         return (
             TListOfStreamers(
                 key.compressed_bytes,
@@ -1116,7 +1207,13 @@ class TListOfStreamers(CascadeNode):
 
 
 class _ReadForUpdate:
-    def __init__(self, file_path, uuid, get_chunk=None, tlist_of_streamers=None):
+    def __init__(
+        self,
+        file_path: str | None,
+        uuid: UUID,
+        get_chunk: Callable[[int, int], uproot.source.chunk.Chunk] | None = None,
+        tlist_of_streamers: Iterable[Any] | None = None,
+    ) -> None:
         self.file_path = file_path
         self.uuid = uuid
         self.object_cache = None
@@ -1126,16 +1223,19 @@ class _ReadForUpdate:
         self.source = self
 
     @property
-    def detached(self):
+    def detached(self) -> _ReadForUpdate:
         return self
 
-    def chunk(self, start, stop):
+    def chunk(self, start: int, stop: int) -> uproot.source.chunk.Chunk:
+        assert self._get_chunk is not None
         return self._get_chunk(start, stop)
 
-    def class_named(self, classname, version=None):
-        return uproot.reading.ReadOnlyFile.class_named(self, classname, version=version)
+    def class_named(self, classname: str, version: int | None = None) -> type[Any]:
+        return uproot.reading.ReadOnlyFile.class_named(
+            cast(uproot.reading.ReadOnlyFile, self), classname, version=version
+        )
 
-    def _streamers(self):
+    def _streamers(self) -> list[uproot.streamers.Model_TStreamerInfo]:
         # the list of streamers also has other things, such as a TList of
         # schema evolution rules, which ROOT writes for some classes
         return [
@@ -1144,11 +1244,15 @@ class _ReadForUpdate:
             if isinstance(x, uproot.streamers.Model_TStreamerInfo)
         ]
 
-    def streamers_named(self, classname):
+    def streamers_named(
+        self, classname: str
+    ) -> list[uproot.streamers.Model_TStreamerInfo]:
         return [x for x in self._streamers() if x.name == classname]
 
-    def streamer_named(self, classname, version="max"):
-        out = None
+    def streamer_named(
+        self, classname: str, version: int | str = "max"
+    ) -> uproot.streamers.Model_TStreamerInfo | None:
+        out: uproot.streamers.Model_TStreamerInfo | None = None
         if self._tlist_of_streamers is not None:
             for x in self._streamers():
                 if x.name == classname:
@@ -1163,7 +1267,7 @@ class _ReadForUpdate:
         return out
 
     @property
-    def custom_classes(self):
+    def custom_classes(self) -> dict[str, type[Any]] | None:
         return self._custom_classes
 
 
@@ -1180,50 +1284,52 @@ class DirectoryData(CascadeLeaf):
     See `ROOT TDirectory specification <https://github.com/root-project/root/blob/master/io/doc/TFile/tdirectory.md>`__.
     """
 
-    def __init__(self, location, allocation, keys):
+    def __init__(
+        self, location: int | None, allocation: int | None, keys: list[Key]
+    ) -> None:
         super().__init__(location, allocation)
-        self._dirty_keys = []
-        self._dirty_keys_start = None
+        self._dirty_keys: list[Key] = []
+        self._dirty_keys_start: int | None = None
 
         self._keys_num_bytes = sum(x.allocation for x in keys)
-        self._keys_by_name = {}
+        self._keys_by_name: dict[str, list[Key]] = {}
         for key in keys:
             self._index_key(key)
         self._keys = keys
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return (
             f"{type(self).__name__}({self._location}, {self._allocation}, {self._keys})"
         )
 
     @property
-    def allocation(self):
+    def allocation(self) -> int:
         if self._allocation is None:
             self._allocation = self.num_bytes
         return self._allocation
 
     @allocation.setter
-    def allocation(self, value):
+    def allocation(self, value: int | None) -> None:
         if self._allocation != value:
             self._file_dirty = True
             self._allocation = value
 
-    def next_cycle(self, name):
+    def next_cycle(self, name: str) -> int:
         cycle = 1
         for key in self._keys_by_name.get(name, []):
             cycle = max(cycle, key.cycle + 1)
         return cycle
 
-    def _index_key(self, key):
+    def _index_key(self, key: Key) -> None:
         self._keys_by_name.setdefault(key.name.string, []).append(key)
 
-    def _unindex_key(self, key):
+    def _unindex_key(self, key: Key) -> None:
         keys = self._keys_by_name[key.name.string]
         keys[:] = [k for k in keys if k is not key]
         if not keys:
             del self._keys_by_name[key.name.string]
 
-    def add_key(self, key, incremental=False):
+    def add_key(self, key: Key, incremental: bool = False) -> None:
         if incremental:
             self._dirty_keys.append(key)
         else:
@@ -1233,7 +1339,7 @@ class DirectoryData(CascadeLeaf):
         self._index_key(key)
         self._keys.append(key)
 
-    def replace_key(self, key):
+    def replace_key(self, key: Key) -> None:
         self._file_dirty = True
         old = self.get_key(key.name.string, key.cycle)
         if old is None:
@@ -1243,7 +1349,7 @@ class DirectoryData(CascadeLeaf):
         self._unindex_key(old)
         self._index_key(key)
 
-    def remove_key(self, key):
+    def remove_key(self, key: Key) -> None:
         self._file_dirty = True
         old = self.get_key(key.name.string, key.cycle)
         if old is None:
@@ -1253,13 +1359,13 @@ class DirectoryData(CascadeLeaf):
         self._unindex_key(old)
 
     @property
-    def num_keys(self):
+    def num_keys(self) -> int:
         return len(self._keys)
 
-    def haskey(self, name):
+    def haskey(self, name: str) -> bool:
         return name in self._keys_by_name
 
-    def get_key(self, name, cycle=None):
+    def get_key(self, name: str, cycle: int | None = None) -> Key | None:
         keys = self._keys_by_name.get(name, [])
         if cycle is None:
             if len(keys) == 0:
@@ -1274,15 +1380,15 @@ class DirectoryData(CascadeLeaf):
                 return None
 
     @property
-    def key_names(self):
+    def key_names(self) -> list[str]:
         return [x.name.string for x in self._keys]
 
     @property
-    def key_triples(self):
+    def key_triples(self) -> list[tuple[str, int, str]]:
         return [(x.name.string, x.cycle, x.classname.string) for x in self._keys]
 
     @property
-    def dir_keys(self):
+    def dir_keys(self) -> list[Key]:
         return [
             x
             for x in self._keys
@@ -1291,10 +1397,10 @@ class DirectoryData(CascadeLeaf):
         ]
 
     @property
-    def dir_names(self):
+    def dir_names(self) -> list[str]:
         return [x.name.string for x in self.dir_keys]
 
-    def classname_of(self, name):
+    def classname_of(self, name: str) -> str | None:
         keys = self._keys_by_name.get(name, [])
         if len(keys) == 0:
             return None
@@ -1302,14 +1408,15 @@ class DirectoryData(CascadeLeaf):
             return max(keys, key=lambda x: x.cycle).classname.string
 
     @property
-    def num_bytes(self):
+    def num_bytes(self) -> int:
         return uproot.reading._directory_format_num_keys.size + self._keys_num_bytes
 
     @property
-    def next_location(self):
+    def next_location(self) -> int:
+        assert self._location is not None
         return self._location + self.num_bytes
 
-    def write(self, sink):
+    def write(self, sink: uproot.sink.file.FileSink) -> None:
         if self._file_dirty:
             if self._location is None:
                 raise RuntimeError(
@@ -1324,6 +1431,8 @@ class DirectoryData(CascadeLeaf):
             self._file_dirty = False
 
         else:
+            assert self._location is not None
+            assert self._dirty_keys_start is not None
             num = uproot.reading._directory_format_num_keys.pack(len(self._keys))
             sink.write(self._location, num)
 
@@ -1337,14 +1446,16 @@ class DirectoryData(CascadeLeaf):
 
         self._dirty_keys = []
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         out = [uproot.reading._directory_format_num_keys.pack(len(self._keys))]
         for key in self._keys:
             out.append(key.serialize())
         return b"".join(out)
 
     @classmethod
-    def deserialize(cls, raw_bytes, location, in_path):
+    def deserialize(  # type: ignore[override]
+        cls, raw_bytes: bytes, location: int, in_path: str
+    ) -> DirectoryData:
         (num_keys,) = uproot.reading._directory_format_num_keys.unpack(raw_bytes[:4])
         position = location + 4
 
@@ -1380,14 +1491,14 @@ class DirectoryHeader(CascadeLeaf):
 
     def __init__(
         self,
-        location,
-        begin_location,
-        begin_num_bytes,
-        data_location,
-        data_num_bytes,
-        parent_location,
-        uuid,
-    ):
+        location: int | None,
+        begin_location: int | None,
+        begin_num_bytes: int | None,
+        data_location: int | None,
+        data_num_bytes: int | None,
+        parent_location: int,
+        uuid: UUID,
+    ) -> None:
         super().__init__(
             location, uproot.reading._directory_format_big.size + 2 + len(uuid.bytes)
         )
@@ -1400,83 +1511,89 @@ class DirectoryHeader(CascadeLeaf):
         self._created_on = datetime.datetime.now()
         self._modified_on = self._created_on
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._location}, {self._begin_location}, {self._begin_num_bytes}, {self._data_location}, {self._data_num_bytes}, {self._parent_location}, {self._uuid!r})"
 
     @property
-    def begin_location(self):
+    def begin_location(self) -> int | None:
         return self._begin_location
 
     @begin_location.setter
-    def begin_location(self, value):
+    def begin_location(self, value: int | None) -> None:
         if self._begin_location != value:
             self._file_dirty = True
             self._begin_location = value
 
     @property
-    def begin_num_bytes(self):
+    def begin_num_bytes(self) -> int | None:
         return self._begin_num_bytes
 
     @begin_num_bytes.setter
-    def begin_num_bytes(self, value):
+    def begin_num_bytes(self, value: int | None) -> None:
         if self._begin_num_bytes != value:
             self._file_dirty = True
             self._begin_num_bytes = value
 
     @property
-    def data_location(self):
+    def data_location(self) -> int | None:
         return self._data_location
 
     @data_location.setter
-    def data_location(self, value):
+    def data_location(self, value: int | None) -> None:
         if self._data_location != value:
             self._file_dirty = True
             self._data_location = value
 
     @property
-    def data_num_bytes(self):
+    def data_num_bytes(self) -> int | None:
         return self._data_num_bytes
 
     @data_num_bytes.setter
-    def data_num_bytes(self, value):
+    def data_num_bytes(self, value: int | None) -> None:
         if self._data_num_bytes != value:
             self._file_dirty = True
             self._data_num_bytes = value
 
     @property
-    def parent_location(self):
+    def parent_location(self) -> int:
         return self._parent_location
 
     @property
-    def uuid(self):
+    def uuid(self) -> UUID:
         return self._uuid
 
     @property
-    def modified_on(self):
+    def modified_on(self) -> datetime.datetime:
         return self._modified_on
 
     @modified_on.setter
-    def modified_on(self, value):
+    def modified_on(self, value: datetime.datetime) -> None:
         if self._modified_on != value:
             self._file_dirty = True
             self._modified_on = value
 
     @property
-    def big(self):
+    def big(self) -> bool:
         return (
-            self._begin_location >= uproot.const.kStartBigFile
-            or self._data_location >= uproot.const.kStartBigFile
+            (
+                self._begin_location is not None
+                and self._begin_location >= uproot.const.kStartBigFile
+            )
+            or (
+                self._data_location is not None
+                and self._data_location >= uproot.const.kStartBigFile
+            )
             or self._parent_location >= uproot.const.kStartBigFile
         )
 
     @property
-    def num_bytes(self):
+    def num_bytes(self) -> int:
         if self.big:
             return uproot.reading._directory_format_big.size
         else:
             return uproot.reading._directory_format_small.size
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         if self.big:
             format = uproot.reading._directory_format_big
             version = self.class_version + 1000
@@ -1502,7 +1619,9 @@ class DirectoryHeader(CascadeLeaf):
         )
 
     @classmethod
-    def deserialize(cls, raw_bytes, location, in_path):
+    def deserialize(  # type: ignore[override]
+        cls, raw_bytes: bytes, location: int, in_path: str
+    ) -> DirectoryHeader:
         (
             version,
             fDatimeC,
@@ -1571,7 +1690,31 @@ class Directory(CascadeNode):
     :doc:`uproot.writing._cascade.RootDirectory` and :doc:`uproot.writing._cascade.SubDirectory`.
     """
 
-    def _reallocate_data(self, new_data_size):
+    _key: Key
+    _header: DirectoryHeader
+    _datakey: Key
+    _data: DirectoryData
+    _freesegments: FreeSegments
+
+    if TYPE_CHECKING:
+
+        @property
+        def key(self) -> Key: ...
+
+        @property
+        def header(self) -> DirectoryHeader: ...
+
+        @property
+        def datakey(self) -> Key: ...
+
+        @property
+        def data(self) -> DirectoryData: ...
+
+        @property
+        def freesegments(self) -> FreeSegments: ...
+
+    def _reallocate_data(self, new_data_size: int) -> None:
+        assert self._datakey.location is not None
         original_start = self._datakey.location
         original_stop = original_start + self._datakey.num_bytes + self._data.allocation
 
@@ -1587,15 +1730,15 @@ class Directory(CascadeNode):
 
     def add_object(
         self,
-        sink,
-        classname,
-        name,
-        title,
-        raw_data,
-        uncompressed_bytes,
-        replaces=None,
-        big=None,
-    ):
+        sink: uproot.sink.file.FileSink,
+        classname: str,
+        name: str,
+        title: str,
+        raw_data: bytes | bytearray | memoryview[int] | npt.NDArray[Any],
+        uncompressed_bytes: int,
+        replaces: Key | None = None,
+        big: bool | None = None,
+    ) -> Key:
         cycle = self._data.next_cycle(name) if replaces is None else replaces.cycle
 
         classname_asbytes = classname.encode(errors="surrogateescape")
@@ -1609,8 +1752,10 @@ class Directory(CascadeNode):
         strings_size += (1 if len(title_asbytes) < 255 else 5) + len(title_asbytes)
 
         parent_location = self._key.location  # FIXME: is this correct?
+        assert parent_location is not None
 
         location = None
+        position = 0
         if not big and parent_location < uproot.const.kStartBigFile:
             requested_bytes = (
                 uproot.reading._key_format_small.size + strings_size + len(raw_data)
@@ -1665,6 +1810,7 @@ class Directory(CascadeNode):
         else:
             original_key = self._data.get_key(replaces.name.string, replaces.cycle)
             assert original_key is not None
+            assert original_key.location is not None
             new_key = key.copy_to(original_key.location)
             if (
                 self._data.num_bytes + new_key.num_bytes - original_key.num_bytes
@@ -1676,6 +1822,7 @@ class Directory(CascadeNode):
                 self._reallocate_data(requested_num_bytes)
                 original_key = self._data.get_key(replaces.name.string, replaces.cycle)
                 assert original_key is not None
+                assert original_key.location is not None
                 new_key = key.copy_to(original_key.location)
             self._data.replace_key(new_key)
 
@@ -1684,13 +1831,22 @@ class Directory(CascadeNode):
         key.write(sink)
         sink.write(location + key.num_bytes, raw_data)
         self.write(sink)
+        assert self._freesegments.fileheader.end is not None
         sink.set_file_length(self._freesegments.fileheader.end)
         sink.flush()
 
         return key
 
-    def add_directory(self, sink, name, initial_directory_bytes, uuid, flush=True):
+    def add_directory(
+        self,
+        sink: uproot.sink.file.FileSink,
+        name: str,
+        initial_directory_bytes: int,
+        uuid: UUID,
+        flush: bool = True,
+    ) -> SubDirectory:
         cycle = self._data.next_cycle(name)
+        assert self._key.location is not None
 
         subdirectory_key = Key(
             None,
@@ -1768,6 +1924,7 @@ class Directory(CascadeNode):
         if flush:
             subdirectory.write(sink)
             self.write(sink)
+            assert self._freesegments.fileheader.end is not None
             sink.set_file_length(self._freesegments.fileheader.end)
             sink.flush()
 
@@ -1775,15 +1932,15 @@ class Directory(CascadeNode):
 
     def add_tree(
         self,
-        sink,
-        name,
-        title,
-        branch_types,
-        counter_name,
-        field_name,
-        initial_basket_capacity,
-        resize_factor,
-    ):
+        sink: uproot.sink.file.FileSink,
+        name: str,
+        title: str,
+        branch_types: Mapping[str, Any] | Iterable[tuple[str, Any]],
+        counter_name: Callable[[str], str],
+        field_name: Callable[[str, str], str],
+        initial_basket_capacity: int,
+        resize_factor: float,
+    ) -> uproot.writing._cascadetree.Tree:
         import uproot.writing._cascadetree
 
         tree = uproot.writing._cascadetree.Tree(
@@ -1800,7 +1957,13 @@ class Directory(CascadeNode):
         tree.write_anew(sink)
         return tree
 
-    def add_rntuple(self, sink, name, description, akform):
+    def add_rntuple(
+        self,
+        sink: uproot.sink.file.FileSink,
+        name: str,
+        description: str,
+        akform: awkward.forms.Form,
+    ) -> uproot.writing._cascadentuple.NTuple:
         import uproot.writing._cascadentuple
 
         anchor = uproot.writing._cascadentuple.NTuple_Anchor(
@@ -1837,7 +2000,16 @@ class RootDirectory(Directory):
     are needed because their structure is slightly different.
     """
 
-    def __init__(self, key, name, title, header, datakey, data, freesegments):
+    def __init__(
+        self,
+        key: Key,
+        name: String,
+        title: String,
+        header: DirectoryHeader,
+        datakey: Key,
+        data: DirectoryData,
+        freesegments: FreeSegments,
+    ) -> None:
         super().__init__(freesegments, datakey, data, key, name, title, header)
         self._key = key
         self._name = name
@@ -1847,46 +2019,48 @@ class RootDirectory(Directory):
         self._data = data
         self._freesegments = freesegments
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._key}, {self._name}, {self._title}, {self._header}, {self._datakey}, {self._data}, {self._freesegments})"
 
     @property
-    def key(self):
+    def key(self) -> Key:
         return self._key
 
     @property
-    def name(self):
+    def name(self) -> String:
         return self._name
 
     @property
-    def title(self):
+    def title(self) -> String:
         return self._title
 
     @property
-    def header(self):
+    def header(self) -> DirectoryHeader:
         return self._header
 
     @property
-    def datakey(self):
+    def datakey(self) -> Key:
         return self._datakey
 
     @property
-    def data(self):
+    def data(self) -> DirectoryData:
         return self._data
 
     @property
-    def freesegments(self):
+    def freesegments(self) -> FreeSegments:
         return self._freesegments
 
     @property
-    def location(self):
+    def location(self) -> int | None:
         return self._key.location
 
     @property
-    def begin_num_bytes(self):
+    def begin_num_bytes(self) -> int:
         return self._key.allocation + self._name.allocation + self._title.allocation
 
-    def write(self, sink):
+    def write(self, sink: uproot.sink.file.FileSink) -> None:
+        assert self._key.location is not None
+        assert self._datakey.location is not None
         self._key.uncompressed_bytes = (
             self._name.allocation + self._title.allocation + self._header.allocation
         )
@@ -1913,7 +2087,15 @@ class SubDirectory(Directory):
     Two classes are needed because their structure is slightly different.
     """
 
-    def __init__(self, key, header, datakey, data, parent, freesegments):
+    def __init__(
+        self,
+        key: Key,
+        header: DirectoryHeader,
+        datakey: Key,
+        data: DirectoryData,
+        parent: Directory,
+        freesegments: FreeSegments,
+    ) -> None:
         super().__init__(freesegments, datakey, data, key, header, parent)
         self._key = key
         self._header = header
@@ -1922,38 +2104,40 @@ class SubDirectory(Directory):
         self._parent = parent
         self._freesegments = freesegments
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._key}, {self._header}, {self._datakey}, {self._data}, {self._parent}, {self._freesegments})"
 
     @property
-    def key(self):
+    def key(self) -> Key:
         return self._key
 
     @property
-    def header(self):
+    def header(self) -> DirectoryHeader:
         return self._header
 
     @property
-    def datakey(self):
+    def datakey(self) -> Key:
         return self._datakey
 
     @property
-    def data(self):
+    def data(self) -> DirectoryData:
         return self._data
 
     @property
-    def parent(self):
+    def parent(self) -> Directory:
         return self._parent
 
     @property
-    def freesegments(self):
+    def freesegments(self) -> FreeSegments:
         return self._freesegments
 
     @property
-    def location(self):
+    def location(self) -> int | None:
         return self._key.location
 
-    def write(self, sink):
+    def write(self, sink: uproot.sink.file.FileSink) -> None:
+        assert self._key.location is not None
+        assert self._datakey.location is not None
         self._key.uncompressed_bytes = self._header.allocation
         self._key.compressed_bytes = self._key.uncompressed_bytes
         self._header.location = self._key.location + self._key.allocation
@@ -1988,16 +2172,16 @@ class FileHeader(CascadeLeaf):
 
     def __init__(
         self,
-        end,
-        free_location,
-        free_num_bytes,
-        free_num_slices,
-        begin_num_bytes,
-        compression,
-        info_location,
-        info_num_bytes,
-        uuid,
-    ):
+        end: int | None,
+        free_location: int | None,
+        free_num_bytes: int | None,
+        free_num_slices: int | None,
+        begin_num_bytes: int | None,
+        compression: uproot.compression.Compression | None,
+        info_location: int | None,
+        info_num_bytes: int | None,
+        uuid: UUID,
+    ) -> None:
         super().__init__(0, 100)
         self._end = end
         self._free_location = free_location
@@ -2008,130 +2192,136 @@ class FileHeader(CascadeLeaf):
         self._info_location = info_location
         self._info_num_bytes = info_num_bytes
         self._uuid = uuid
-        self._version = None
+        self._version: int | None = None
         self._begin = 100
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._end}, {self._free_location}, {self._free_num_bytes}, {self._free_num_slices}, {self._begin_num_bytes}, {self._compression!r}, {self._info_location}, {self._info_num_bytes}, {self._uuid!r})"
 
     @property
-    def end(self):
+    def end(self) -> int | None:
         return self._end
 
     @end.setter
-    def end(self, value):
+    def end(self, value: int | None) -> None:
         if self._end != value:
             self._file_dirty = True
             self._end = value
 
     @property
-    def free_location(self):
+    def free_location(self) -> int | None:
         return self._free_location
 
     @free_location.setter
-    def free_location(self, value):
+    def free_location(self, value: int | None) -> None:
         if self._free_location != value:
             self._file_dirty = True
             self._free_location = value
 
     @property
-    def free_num_bytes(self):
+    def free_num_bytes(self) -> int | None:
         return self._free_num_bytes
 
     @free_num_bytes.setter
-    def free_num_bytes(self, value):
+    def free_num_bytes(self, value: int | None) -> None:
         if self._free_num_bytes != value:
             self._file_dirty = True
             self._free_num_bytes = value
 
     @property
-    def free_num_slices(self):
+    def free_num_slices(self) -> int | None:
         return self._free_num_slices
 
     @free_num_slices.setter
-    def free_num_slices(self, value):
+    def free_num_slices(self, value: int | None) -> None:
         if self._free_num_slices != value:
             self._file_dirty = True
             self._free_num_slices = value
 
     @property
-    def begin_num_bytes(self):
+    def begin_num_bytes(self) -> int | None:
         return self._begin_num_bytes
 
     @begin_num_bytes.setter
-    def begin_num_bytes(self, value):
+    def begin_num_bytes(self, value: int | None) -> None:
         if self._begin_num_bytes != value:
             self._file_dirty = True
             self._begin_num_bytes = value
 
     @property
-    def compression(self):
+    def compression(self) -> uproot.compression.Compression | None:
         return self._compression
 
     @compression.setter
-    def compression(self, value):
+    def compression(self, value: uproot.compression.Compression | None) -> None:
         if self._compression != value:
             self._file_dirty = True
         self._compression = value
 
     @property
-    def info_location(self):
+    def info_location(self) -> int | None:
         return self._info_location
 
     @info_location.setter
-    def info_location(self, value):
+    def info_location(self, value: int | None) -> None:
         if self._info_location != value:
             self._file_dirty = True
             self._info_location = value
 
     @property
-    def info_num_bytes(self):
+    def info_num_bytes(self) -> int | None:
         return self._info_num_bytes
 
     @info_num_bytes.setter
-    def info_num_bytes(self, value):
+    def info_num_bytes(self, value: int | None) -> None:
         if self._info_num_bytes != value:
             self._file_dirty = True
             self._info_num_bytes = value
 
     @property
-    def uuid(self):
+    def uuid(self) -> UUID:
         return self._uuid
 
     @uuid.setter
-    def uuid(self, value):
+    def uuid(self, value: UUID) -> None:
         if self._uuid != value:
             self._file_dirty = True
         self._uuid = value
 
     @property
-    def version(self):
+    def version(self) -> int:
         if self._version is None:
             return self.class_version
         else:
             return self._version
 
     @property
-    def begin(self):
+    def begin(self) -> int:
         return self._begin
 
     @property
-    def big(self):
+    def big(self) -> bool:
         return (
             self._end is None
             or self._end >= uproot.const.kStartBigFile
-            or self._free_location >= uproot.const.kStartBigFile
-            or self._info_location >= uproot.const.kStartBigFile
+            or (
+                self._free_location is not None
+                and self._free_location >= uproot.const.kStartBigFile
+            )
+            or (
+                self._info_location is not None
+                and self._info_location >= uproot.const.kStartBigFile
+            )
         )
 
     @property
-    def num_bytes(self):
+    def num_bytes(self) -> int:
         if self.big:
             return uproot.reading._file_header_fields_big.size
         else:
             return uproot.reading._file_header_fields_small.size
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         if self.big:
             format = uproot.reading._file_header_fields_big
             version = self.version + 1000000
@@ -2153,7 +2343,7 @@ class FileHeader(CascadeLeaf):
             self._end,  # fEND
             self._free_location,  # fSeekFree
             self._free_num_bytes,  # fNbytesFree
-            self._free_num_slices + 1,  # nfree
+            (self._free_num_slices or 0) + 1,  # nfree
             self._begin_num_bytes,  # fNbytesName
             units,  # fUnits
             fCompress,
@@ -2164,7 +2354,7 @@ class FileHeader(CascadeLeaf):
         )
 
     @classmethod
-    def deserialize(cls, raw_bytes, location):
+    def deserialize(cls, raw_bytes: bytes, location: int) -> FileHeader:
         (
             _magic,
             version,
@@ -2241,49 +2431,49 @@ class CascadingFile:
 
     def __init__(
         self,
-        fileheader,
-        streamers,
-        freesegments,
-        rootdirectory,
-        tlist_of_streamers,
-    ):
+        fileheader: FileHeader,
+        streamers: TListOfStreamers,
+        freesegments: FreeSegments,
+        rootdirectory: RootDirectory,
+        tlist_of_streamers: uproot.models.TList.Model_TList | None,
+    ) -> None:
         self._fileheader = fileheader
         self._streamers = streamers
         self._freesegments = freesegments
         self._rootdirectory = rootdirectory
         self._tlist_of_streamers = tlist_of_streamers
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._fileheader}, {self._streamers}, {self._freesegments}, {self._rootdirectory})"
 
     @property
-    def fileheader(self):
+    def fileheader(self) -> FileHeader:
         return self._fileheader
 
     @property
-    def streamers(self):
+    def streamers(self) -> TListOfStreamers:
         return self._streamers
 
     @property
-    def freesegments(self):
+    def freesegments(self) -> FreeSegments:
         return self._freesegments
 
     @property
-    def rootdirectory(self):
+    def rootdirectory(self) -> RootDirectory:
         return self._rootdirectory
 
     @property
-    def tlist_of_streamers(self):
+    def tlist_of_streamers(self) -> uproot.models.TList.Model_TList | None:
         return self._tlist_of_streamers
 
 
 def create_empty(
-    sink,
-    compression,
-    initial_directory_bytes,
-    initial_streamers_bytes,
-    uuid_function,
-):
+    sink: uproot.sink.file.FileSink,
+    compression: uproot.compression.Compression | None,
+    initial_directory_bytes: int,
+    initial_streamers_bytes: int,
+    uuid_function: Callable[[], uuid.UUID],
+) -> CascadingFile:
     """
     Function to create an empty ROOT file, returning a :doc:`uproot.writing._cascade.CascadingFile`.
     """
@@ -2399,7 +2589,11 @@ def create_empty(
     return CascadingFile(fileheader, streamers, freesegments, rootdirectory, None)
 
 
-def update_existing(sink, initial_directory_bytes, uuid_function):
+def update_existing(
+    sink: uproot.sink.file.FileSink,
+    initial_directory_bytes: int,
+    uuid_function: Callable[[], uuid.UUID],
+) -> CascadingFile:
     """
     Function to derive a :doc:`uproot.writing._cascade.CascadingFile` from an existing
     file.
@@ -2416,6 +2610,12 @@ def update_existing(sink, initial_directory_bytes, uuid_function):
             f"not a ROOT file: first four bytes are {raw_bytes[:4]!r}{sink.in_path}"
         )
     fileheader = FileHeader.deserialize(raw_bytes, 0)
+    assert fileheader.free_location is not None
+    assert fileheader.free_num_bytes is not None
+    assert fileheader.free_num_slices is not None
+    assert fileheader.info_location is not None
+    assert fileheader.info_num_bytes is not None
+    assert fileheader.begin_num_bytes is not None
 
     raw_bytes = sink.read(fileheader.free_location, fileheader.free_num_bytes)
     freesegments_key = Key.deserialize(
@@ -2465,6 +2665,8 @@ def update_existing(sink, initial_directory_bytes, uuid_function):
     assert directory_header.begin_location == fileheader.begin
     assert directory_header.begin_num_bytes == fileheader.begin_num_bytes
     assert directory_header.parent_location == 0
+    assert directory_header.data_location is not None
+    assert directory_header.data_num_bytes is not None
 
     raw_bytes = sink.read(
         directory_header.data_location, directory_header.data_num_bytes

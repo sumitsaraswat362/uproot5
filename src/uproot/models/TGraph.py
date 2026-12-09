@@ -328,13 +328,13 @@ class Model_TGraph_v4(uproot.behaviors.TGraph.TGraph, uproot.model.VersionedMode
     _format_memberwise2 = struct.Struct(">d")
     _dtype0 = numpy.dtype(">f8")
     _dtype1 = numpy.dtype(">f8")
-    base_names_versions = [
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [
         ("TNamed", 1),
         ("TAttLine", 2),
         ("TAttFill", 2),
         ("TAttMarker", 2),
     ]
-    member_names = [
+    member_names: typing.ClassVar[list[str]] = [
         "fNpoints",
         "fX",
         "fY",
@@ -397,7 +397,9 @@ class Model_TGraph(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TGraph``.
     """
 
-    known_versions = {4: Model_TGraph_v4}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        4: Model_TGraph_v4
+    }
 
 
 class Model_TGraphErrors_v3(
@@ -552,8 +554,8 @@ class Model_TGraphErrors_v3(
 
     _dtype0 = numpy.dtype(">f8")
     _dtype1 = numpy.dtype(">f8")
-    base_names_versions = [("TGraph", 4)]
-    member_names = ["fEX", "fEY"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TGraph", 4)]
+    member_names: typing.ClassVar[list[str]] = ["fEX", "fEY"]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
@@ -598,7 +600,9 @@ class Model_TGraphErrors(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TGraphErrors``.
     """
 
-    known_versions = {3: Model_TGraphErrors_v3}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        3: Model_TGraphErrors_v3
+    }
 
 
 class Model_TGraphAsymmErrors_v3(
@@ -789,8 +793,13 @@ class Model_TGraphAsymmErrors_v3(
     _dtype1 = numpy.dtype(">f8")
     _dtype2 = numpy.dtype(">f8")
     _dtype3 = numpy.dtype(">f8")
-    base_names_versions = [("TGraph", 4)]
-    member_names = ["fEXlow", "fEXhigh", "fEYlow", "fEYhigh"]
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = [("TGraph", 4)]
+    member_names: typing.ClassVar[list[str]] = [
+        "fEXlow",
+        "fEXhigh",
+        "fEYlow",
+        "fEYhigh",
+    ]
     class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
@@ -835,7 +844,9 @@ class Model_TGraphAsymmErrors(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TGraphAsymmErrors``.
     """
 
-    known_versions = {3: Model_TGraphAsymmErrors_v3}
+    known_versions: typing.ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        3: Model_TGraphAsymmErrors_v3
+    }
 
 
 uproot.classes["TGraph"] = Model_TGraph

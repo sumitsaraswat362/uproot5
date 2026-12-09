@@ -14,7 +14,7 @@ __lazy_modules__ = {"ast", "typing", "warnings"}
 
 import ast
 import warnings
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy
 
@@ -343,7 +343,7 @@ class PythonLanguage(uproot.language.Language):
     name contains dots does not need to be loaded with ``get("some.thing")``.
     """
 
-    default_functions: dict[str, Callable[..., Any]] = {
+    default_functions: ClassVar[dict[str, Callable[..., Any]]] = {
         "abs": numpy.absolute,
         "absolute": numpy.absolute,
         "acos": numpy.arccos,
@@ -595,6 +595,7 @@ class PythonLanguage(uproot.language.Language):
         if cut is not None:
             cut = cut != 0
 
+            pandas: Any = None
             if is_pandas:
                 pandas = uproot.extras.pandas()
 

@@ -131,7 +131,9 @@ class Model_TMatrixTSym_3c_double_3e_(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TMatrixTSym<double>``.
     """
 
-    known_versions = {5: Model_TMatrixTSym_3c_double_3e__v5}
+    known_versions: ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        5: Model_TMatrixTSym_3c_double_3e__v5
+    }
 
 
 uproot.classes["TMatrixTSym<double>"] = Model_TMatrixTSym_3c_double_3e_

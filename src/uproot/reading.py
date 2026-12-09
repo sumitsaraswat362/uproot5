@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     import os
     from collections.abc import Iterator
     from types import TracebackType
+    from uuid import UUID
 
     import uproot._util
     import uproot.behaviors.RNTuple
@@ -436,7 +437,7 @@ class CommonFileMethods:
         return "-".join([out[0:8], out[8:12], out[12:16], out[16:20], out[20:32]])
 
     @property
-    def uuid(self) -> uuid.UUID:
+    def uuid(self) -> UUID:
         """
         The unique identifier (UUID) of the ROOT file expressed as a Python
         ``uuid.UUID`` object.
@@ -2019,6 +2020,7 @@ class ReadOnlyDirectory(Mapping[str, Any]):
                     filter_name=no_filter,
                     filter_classname=filter_classname,
                 ):
+                    v: Any = None
                     if what == "keys":
                         k1 = sub
                     else:

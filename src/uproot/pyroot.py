@@ -26,7 +26,7 @@ __lazy_modules__ = {"numpy", "uuid"}
 
 import threading
 import uuid
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
 import numpy
 
@@ -132,9 +132,9 @@ pyroot_to_buffer._copy = None
 
 
 class _GetStreamersOnce:
-    _custom_classes: dict[str, Any] = {}
-    _streamers: dict[str, dict[int, Any]] = {}
-    _streamer_dependencies: dict[tuple[str, int], list[Any]] = {}
+    _custom_classes: ClassVar[dict[str, Any]] = {}
+    _streamers: ClassVar[dict[str, dict[int, Any]]] = {}
+    _streamer_dependencies: ClassVar[dict[tuple[str, int], list[Any]]] = {}
     _memfile_copy: Any = None
 
     def __init__(self, obj: Any) -> None:

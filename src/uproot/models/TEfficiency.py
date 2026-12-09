@@ -20,7 +20,7 @@ __lazy_modules__ = {
 }
 
 import struct
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy
 
@@ -206,13 +206,13 @@ class Model_TEfficiency_v2(
         )
         self._members["fWeight"] = cursor.field(chunk, _format_double, context)
 
-    base_names_versions = [
+    base_names_versions: ClassVar[list[tuple[str, int]]] = [
         ("TNamed", 1),
         ("TAttLine", 2),
         ("TAttFill", 2),
         ("TAttMarker", 2),
     ]
-    member_names = [
+    member_names: ClassVar[list[str]] = [
         "fBeta_alpha",
         "fBeta_beta",
         "fBeta_bin_params",
@@ -223,7 +223,7 @@ class Model_TEfficiency_v2(
         "fTotalHistogram",
         "fWeight",
     ]
-    class_flags = {"has_read_object_any": True}
+    class_flags: ClassVar[dict[str, Any]] = {"has_read_object_any": True}
 
     _base_rawstreamers = (
         uproot.models.TH._rawstreamer_TCollection_v3,
@@ -309,7 +309,9 @@ class Model_TEfficiency(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TEfficiency``.
     """
 
-    known_versions = {2: Model_TEfficiency_v2}
+    known_versions: ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        2: Model_TEfficiency_v2
+    }
 
 
 uproot.classes["TEfficiency"] = Model_TEfficiency

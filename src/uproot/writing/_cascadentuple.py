@@ -24,6 +24,7 @@ __lazy_modules__ = {
 
 import datetime
 import struct
+from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
 import awkward
 import numpy
@@ -56,6 +57,9 @@ from uproot.models.RNTuple import (
     _rntuple_repetition_format,
 )
 from uproot.writing._cascade import CascadeLeaf, CascadeNode, Key, String
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _rntuple_string_length_format = struct.Struct("<I")
 
@@ -93,7 +97,17 @@ _ak_primitive_to_num_dict = {
 }
 
 
-def _cpp_typename(akform, subcall=False):
+@overload
+def _cpp_typename(
+    akform: awkward.forms.Form, subcall: Literal[False] = False
+) -> str: ...
+
+
+@overload
+def _cpp_typename(akform: awkward.forms.Form, subcall: Literal[True]) -> str | None: ...
+
+
+def _cpp_typename(akform: awkward.forms.Form, subcall: bool = False) -> str | None:
     # All numpy arrays are flattened beforehand
     if isinstance(akform, awkward.forms.NumpyForm) and akform.inner_shape == ():
         ak_primitive = akform.primitive
@@ -110,7 +124,7 @@ def _cpp_typename(akform, subcall=False):
             field_typenames = [_cpp_typename(t, subcall=True) for t in akform.contents]
             if any(t is None for t in field_typenames):
                 return None if subcall else ""
-            typename = f"std::tuple<{','.join(field_typenames)}>"
+            typename = f"std::tuple<{','.join(cast(list[str], field_typenames))}>"
         else:
             return None if subcall else ""
     elif isinstance(akform, awkward.forms.RegularForm):
@@ -127,9 +141,13 @@ def _cpp_typename(akform, subcall=False):
         field_typenames = [_cpp_typename(t, subcall=True) for t in akform.contents]
         if any(t is None for t in field_typenames):
             return None if subcall else ""
-        typename = f"std::variant<{','.join(field_typenames)}>"
+        typename = f"std::variant<{','.join(cast(list[str], field_typenames))}>"
     elif isinstance(akform, awkward.forms.UnmaskedForm):
-        return _cpp_typename(akform.content, subcall=subcall)
+        return (
+            _cpp_typename(akform.content, subcall=True)
+            if subcall
+            else _cpp_typename(akform.content, subcall=False)
+        )
     else:
         raise AssertionError(
             f"_to_packed_form only returns the forms above, not {akform}"
@@ -137,7 +155,7 @@ def _cpp_typename(akform, subcall=False):
     return typename
 
 
-def _form_contains_union(akform):
+def _form_contains_union(akform: awkward.forms.Form) -> bool:
     """
     Recursively checks whether `akform` contains a UnionForm (variant field)
     anywhere in its structure.
@@ -164,12 +182,12 @@ def _form_contains_union(akform):
 class RBlob_Key(Key):
     def __init__(
         self,
-        location,
-        uncompressed_bytes,
-        compressed_bytes,
-        created_on=None,
-        big=None,
-    ):
+        location: int,
+        uncompressed_bytes: int,
+        compressed_bytes: int,
+        created_on: datetime.datetime | None = None,
+        big: bool | None = None,
+    ) -> None:
         super().__init__(
             location,
             uncompressed_bytes,
@@ -185,20 +203,20 @@ class RBlob_Key(Key):
         )
 
 
-def _serialize_string(content):
+def _serialize_string(content: str) -> bytes:
     content_bytes = str.encode(content, encoding="utf-8")
     return _rntuple_string_length_format.pack(len(content_bytes)) + content_bytes
 
 
-def _compression_code(compression):
+def _compression_code(compression: uproot.compression.Compression | None) -> int:
     # The file's compression is None when it is written uncompressed; encode that
     # as ZLIB level 0, like TTree's fCompress, since a bare 0 is not an algorithm.
     if compression is None:
-        return uproot.compression.ZLIB(0).code
-    return compression.code
+        return int(uproot.compression.ZLIB(0).code)
+    return int(compression.code)
 
 
-def _record_frame_wrap(payload, includeself=True):
+def _record_frame_wrap(payload: bytes, includeself: bool = True) -> bytes:
     aloc = len(payload)
     if includeself:
         aloc += _rntuple_frame_size_format.size
@@ -206,7 +224,12 @@ def _record_frame_wrap(payload, includeself=True):
     return raw_bytes
 
 
-def _serialize_rntuple_list_frame(items, wrap=True, rawinput=False, extra_payload=None):
+def _serialize_rntuple_list_frame(
+    items: Sequence[Any],
+    wrap: bool = True,
+    rawinput: bool = False,
+    extra_payload: bytes | None = None,
+) -> bytes:
     n_items = len(items)
     if wrap and rawinput:
         payload_bytes = b"".join([_record_frame_wrap(x) for x in items])
@@ -229,8 +252,8 @@ def _serialize_rntuple_list_frame(items, wrap=True, rawinput=False, extra_payloa
     return raw_bytes
 
 
-def _serialize_envelope_header(type, length):
-    assert type in uproot.const.RNTupleEnvelopeType
+def _serialize_envelope_header(type: int, length: int) -> bytes:
+    assert type in uproot.const.RNTupleEnvelopeType  # type: ignore[operator]
     assert 0 <= length < 1 << 48
     data = length
     data <<= 16
@@ -242,17 +265,17 @@ def _serialize_envelope_header(type, length):
 class NTuple_Field_Description:
     def __init__(
         self,
-        parent_field_id,
-        struct_role,
-        field_name,
-        type_name,
-        field_version=0,
-        type_version=0,
-        flags=uproot.const.RNTupleFieldFlags.NOFLAG,
-        type_alias="",
-        field_description="",
-        repetition=None,
-    ):
+        parent_field_id: int,
+        struct_role: int,
+        field_name: str,
+        type_name: str,
+        field_version: int = 0,
+        type_version: int = 0,
+        flags: int = uproot.const.RNTupleFieldFlags.NOFLAG,
+        type_alias: str = "",
+        field_description: str = "",
+        repetition: int | None = None,
+    ) -> None:
         self.field_version = field_version
         self.type_version = type_version
         self.parent_field_id = parent_field_id
@@ -264,10 +287,10 @@ class NTuple_Field_Description:
         self.field_description = field_description
         self.repetition = repetition
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self.field_version!r}, {self.type_version!r}, {self.parent_field_id!r}, {self.struct_role!r}, {self.flags!r}, {self.field_name!r}, {self.type_name!r}, {self.type_alias!r}, {self.field_description!r})"
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         header_bytes = _rntuple_field_description_format.pack(
             self.field_version,
             self.type_version,
@@ -295,8 +318,14 @@ class NTuple_Field_Description:
 # https://github.com/root-project/root/blob/master/tree/ntuple/v7/doc/specifications.md#column-description
 class NTuple_Column_Description:
     def __init__(
-        self, type_num, bits_on_disk, field_id, flags, repr_index, first_element_index=0
-    ):
+        self,
+        type_num: int,
+        bits_on_disk: int,
+        field_id: int,
+        flags: int,
+        repr_index: int,
+        first_element_index: int = 0,
+    ) -> None:
         self.type_num = type_num
         self.bits_on_disk = bits_on_disk
         self.field_id = field_id
@@ -304,7 +333,7 @@ class NTuple_Column_Description:
         self.repr_index = repr_index
         self.first_element_index = first_element_index
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         import uproot.const
 
         flags = self.flags
@@ -326,26 +355,37 @@ class NTuple_Column_Description:
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#header-envelope
 class NTuple_Header(CascadeLeaf):
-    def __init__(self, location, name, ntuple_description, akform):
+    def __init__(
+        self,
+        location: int | None,
+        name: str,
+        ntuple_description: str,
+        akform: awkward.forms.Form,
+    ) -> None:
         self._name = name
         self._ntuple_description = ntuple_description
         self._akform = _to_packed_form(akform)
 
-        self._serialize = None
-        self._checksum = None
-        self._field_records = []
-        self._column_records = []
-        self._column_keys = []
+        self._serialize: bytes | None = None
+        self._checksum: int | None = None
+        self._field_records: list[NTuple_Field_Description] = []
+        self._column_records: list[NTuple_Column_Description] = []
+        self._column_keys: list[Any] = []
         self._ak_node_count = 0
         aloc = len(self.serialize())
         super().__init__(location, aloc)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._location}, {self._akform!r})"
 
     def _build_field_col_records(
-        self, akform, field_name=None, parent_fid=None, add_field=True, description=""
-    ):
+        self,
+        akform: awkward.forms.Form,
+        field_name: str | None = None,
+        parent_fid: int | None = None,
+        add_field: bool = True,
+        description: str = "",
+    ) -> None:
         field_id = len(self._field_records)
         if parent_fid is None:
             parent_fid = field_id
@@ -503,7 +543,7 @@ class NTuple_Header(CascadeLeaf):
                 f"_to_packed_form only returns the forms above, not {akform}"
             )
 
-    def generate_field_col_records(self):
+    def generate_field_col_records(self) -> None:
         akform = self._akform
         for i, topakform in enumerate(akform.contents):
             field_name = f"_{i}" if akform.is_tuple else akform.fields[i]
@@ -512,7 +552,7 @@ class NTuple_Header(CascadeLeaf):
                 field_name=field_name,
             )
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         if self._serialize:
             return self._serialize
 
@@ -525,8 +565,8 @@ class NTuple_Header(CascadeLeaf):
         out.extend([feature_flag, name, description, writer])
 
         self.generate_field_col_records()
-        alias_records = []
-        extra_type_info = []
+        alias_records: list[Any] = []
+        extra_type_info: list[Any] = []
 
         out.append(_serialize_rntuple_list_frame(self._field_records))
         out.append(_serialize_rntuple_list_frame(self._column_records))
@@ -551,25 +591,25 @@ class NTuple_Header(CascadeLeaf):
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#footer-envelope
 class NTuple_Footer(CascadeLeaf):
-    def __init__(self, location, header_checksum):
+    def __init__(self, location: int | None, header_checksum: int | None) -> None:
         self._header_checksum = header_checksum
 
-        self.extension_field_record_frames = []
-        self.extension_column_record_frames = []
-        self.extension_alias_record_frames = []
-        self.extension_extra_type_info = []
+        self.extension_field_record_frames: list[NTuple_Field_Description] = []
+        self.extension_column_record_frames: list[NTuple_Column_Description] = []
+        self.extension_alias_record_frames: list[Any] = []
+        self.extension_extra_type_info: list[Any] = []
 
-        self.cluster_group_record_frames = [
+        self.cluster_group_record_frames: list[NTuple_ClusterGroupRecord] = [
             #    NTuple_ClusterGroupRecord(0, NTuple_EnvLink(48, None))
         ]
-        self._checksum = None
+        self._checksum: int | None = None
 
         super().__init__(location, None)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}(extension_field_record_frames={self.extension_field_record_frames}, extension_column_record_frames={self.extension_column_record_frames}, cluster_group_record_frames={self.cluster_group_record_frames})"
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         out = []
         out.extend(
             [
@@ -611,34 +651,34 @@ class NTuple_Footer(CascadeLeaf):
 
 
 class NTuple_Locator:
-    def __init__(self, num_bytes, offset):
+    def __init__(self, num_bytes: int, offset: int) -> None:
         assert num_bytes < (1 << 32)
         self.num_bytes = num_bytes
         self.offset = offset
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         outbytes = _rntuple_locator_size_format.pack(
             self.num_bytes
         ) + _rntuple_locator_offset_format.pack(self.offset)
         return outbytes
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self.num_bytes}, {self.offset})"
 
 
 class NTuple_EnvLink:
-    def __init__(self, uncomp_size, locator):
+    def __init__(self, uncomp_size: int, locator: NTuple_Locator) -> None:
         self.uncomp_size = uncomp_size
         self.locator = locator
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         out = [
             _rntuple_envlink_size_format.pack(self.uncomp_size),
             self.locator.serialize(),
         ]
         return b"".join(out)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self.uncomp_size}, {self.locator})"
 
 
@@ -650,7 +690,13 @@ class NTuple_ClusterGroupRecord:
     cannot go stale; ``page_list_envlink`` is captured as it is at construction.
     """
 
-    def __init__(self, min_entry, entry_span, num_clusters, page_list_envlink):
+    def __init__(
+        self,
+        min_entry: int,
+        entry_span: int,
+        num_clusters: int,
+        page_list_envlink: NTuple_EnvLink,
+    ) -> None:
         self._min_entry = min_entry
         self._entry_span = entry_span
         self._num_clusters = num_clusters
@@ -661,39 +707,39 @@ class NTuple_ClusterGroupRecord:
         )
 
     @property
-    def min_entry(self):
+    def min_entry(self) -> int:
         return self._min_entry
 
     @property
-    def entry_span(self):
+    def entry_span(self) -> int:
         return self._entry_span
 
     @property
-    def num_clusters(self):
+    def num_clusters(self) -> int:
         return self._num_clusters
 
     @property
-    def page_list_envlink(self):
+    def page_list_envlink(self) -> NTuple_EnvLink:
         return self._page_list_envlink
 
     @property
-    def frame(self):
+    def frame(self) -> bytes:
         return self._frame
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         return self._frame[_rntuple_frame_size_format.size :]
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self.num_clusters}, {self.page_list_envlink})"
 
 
 class NTuple_ClusterSummary:
-    def __init__(self, num_first_entry, num_entries, flags=0):
+    def __init__(self, num_first_entry: int, num_entries: int, flags: int = 0) -> None:
         self.num_first_entry = num_first_entry
         self.num_entries = num_entries
         self.flags = flags
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         # Highest 8 bits are flags reserved for future use
         assert 0 <= self.num_first_entry < 2**56
         assert 0 <= self.flags < 2**8
@@ -703,34 +749,39 @@ class NTuple_ClusterSummary:
         )
         return payload_bytes
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self.num_first_entry}, {self.num_entries}, {self.flags})"
 
 
 class NTuple_PageDescription:
-    def __init__(self, num_entries, locator):
+    def __init__(self, num_entries: int, locator: NTuple_Locator) -> None:
         assert num_entries < (1 << 32)
         self.num_entries = num_entries
         self.locator = locator
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         out = [
             _rntuple_page_num_elements_format.pack(self.num_entries),
             self.locator.serialize(),
         ]
         return b"".join(out)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self.num_entries}, {self.locator})"
 
 
 class NTuple_ColumnPageListDescription:
-    def __init__(self, pagelist, element_offset, compression_settings):
+    def __init__(
+        self,
+        pagelist: Sequence[NTuple_PageDescription],
+        element_offset: int,
+        compression_settings: int,
+    ) -> None:
         self.pagelist = pagelist
         self.element_offset = element_offset
         self.compression_settings = compression_settings
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         out = _serialize_rntuple_list_frame(
             self.pagelist,
             wrap=False,
@@ -745,19 +796,24 @@ class NTuple_ColumnPageListDescription:
         )
         return out
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self.pagelist}, {self.element_offset}, {self.compression_settings})"
 
 
 class NTuple_PageListEnvelope:
-    def __init__(self, header_checksum, cluster_summaries, cluster_list):
+    def __init__(
+        self,
+        header_checksum: int,
+        cluster_summaries: Sequence[NTuple_ClusterSummary],
+        cluster_list: Sequence[Sequence[NTuple_ColumnPageListDescription]],
+    ) -> None:
         self.header_checksum = header_checksum
         self.cluster_summaries = cluster_summaries
         self.cluster_list = cluster_list
-        self._checksum = None
+        self._checksum: int | None = None
         assert len(cluster_summaries) == len(cluster_list)
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         nested_pagelist_rawbytes = _serialize_rntuple_list_frame(
             [
                 _serialize_rntuple_list_frame(
@@ -793,19 +849,19 @@ class NTuple_PageListEnvelope:
 class NTuple_Anchor(CascadeLeaf):
     def __init__(
         self,
-        location,
-        version_epoch,
-        version_major,
-        version_minor,
-        version_patch,
-        seek_header,
-        nbytes_header,
-        len_header,
-        seek_footer,
-        nbytes_footer,
-        len_footer,
-        max_key_size,
-    ):
+        location: int | None,
+        version_epoch: int,
+        version_major: int,
+        version_minor: int,
+        version_patch: int,
+        seek_header: int | None,
+        nbytes_header: int | None,
+        len_header: int | None,
+        seek_footer: int | None,
+        nbytes_footer: int | None,
+        len_footer: int | None,
+        max_key_size: int,
+    ) -> None:
         aloc = (
             _rntuple_anchor_format.size
             + _rntuple_checksum_format.size
@@ -823,10 +879,16 @@ class NTuple_Anchor(CascadeLeaf):
         self.nbytes_footer = nbytes_footer
         self.len_footer = len_footer
         self.max_key_size = max_key_size
-        self.checksum = None
+        self.checksum: int | None = None
 
     @property
-    def _fields(self):
+    def _fields(self) -> list[int]:
+        assert self.seek_header is not None
+        assert self.nbytes_header is not None
+        assert self.len_header is not None
+        assert self.seek_footer is not None
+        assert self.nbytes_footer is not None
+        assert self.len_footer is not None
         return [
             self.version_epoch,
             self.version_major,
@@ -841,14 +903,14 @@ class NTuple_Anchor(CascadeLeaf):
             self.max_key_size,
         ]
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "{}({}, {})".format(
             type(self).__name__,
             self._location,
             ", ".join([repr(x) for x in self._fields]),
         )
 
-    def serialize(self):
+    def serialize(self) -> bytes:
         out = _rntuple_anchor_format.pack(*self._fields)
         self.checksum = xxhash.xxh3_64_intdigest(out)
         checksum_bytes = _rntuple_anchor_checksum_format.pack(self.checksum)
@@ -874,16 +936,21 @@ class NTuple(CascadeNode):
     See `ROOT RNTuple specification <https://github.com/root-project/root/blob/master/tree/ntuple/v7/doc/specifications.md>`__.
     """
 
+    if TYPE_CHECKING:
+        _existing_footer: Any
+        _existing_page_list_envelopes: Any
+        _existing_field_records: list[Any]
+
     def __init__(
         self,
-        directory,
-        ak_form,
-        freesegments,
-        header,
-        footer,
-        cluster_metadata,
-        anchor,
-    ):
+        directory: Any,
+        ak_form: awkward.forms.Form,
+        freesegments: Any,
+        header: NTuple_Header,
+        footer: NTuple_Footer,
+        cluster_metadata: Any,
+        anchor: NTuple_Anchor,
+    ) -> None:
         super().__init__(footer, anchor, freesegments)
         self._directory = directory
         self._header = header
@@ -892,44 +959,45 @@ class NTuple(CascadeNode):
         self._anchor = anchor
         self._freesegments = freesegments
 
-        self._key = None
-        self._header_key = None
+        self._key: Any = None
+        self._header_key: Any = None
+        self._footer_key: Any = None
         self._num_entries = 0
 
         self._column_counts = numpy.zeros(len(self._header._column_keys), dtype=int)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{type(self).__name__}({self._directory}, {self._header}, {self._footer}, {self._cluster_metadata}, {self._anchor}, {self._freesegments})"
 
     @property
-    def directory(self):
+    def directory(self) -> Any:
         return self._directory
 
     @property
-    def key(self):
+    def key(self) -> Any:
         return self._key
 
     @property
-    def name(self):
-        return self._key.name
+    def name(self) -> str:
+        return cast(str, cast(Any, self._key).name)
 
     @property
-    def title(self):
-        return self._key.title
+    def title(self) -> str:
+        return cast(str, cast(Any, self._key).title)
 
     @property
-    def freesegments(self):
+    def freesegments(self) -> Any:
         return self._freesegments
 
     @property
-    def location(self):
-        return self._key.location
+    def location(self) -> int:
+        return cast(int, cast(Any, self._key).location)
 
     @property
-    def num_entries(self):
+    def num_entries(self) -> int:
         return self._num_entries
 
-    def extend(self, file, sink, data):
+    def extend(self, file: Any, sink: Any, data: Any) -> None:
         """
         1. Write pages
         2. Write page list for new cluster group
@@ -1030,6 +1098,7 @@ class NTuple(CascadeNode):
             pages = []
             if col_len > 0:
                 page_key = self.add_rblob(sink, raw_data, uncompressed_bytes)
+                assert page_key.location is not None
                 page_locator = NTuple_Locator(
                     len(raw_data), page_key.location + page_key.allocation
                 )
@@ -1051,7 +1120,7 @@ class NTuple(CascadeNode):
         self._num_entries += len(data)
 
         pagelistenv = NTuple_PageListEnvelope(
-            self._header._checksum,
+            cast(int, self._header._checksum),
             cluster_summaries,
             page_data,
         )
@@ -1059,6 +1128,7 @@ class NTuple(CascadeNode):
         pagelistenv_key = self.add_rblob(
             sink, pagelistenv_rawdata, len(pagelistenv_rawdata)
         )
+        assert pagelistenv_key.location is not None
         pagelistenv_locator = NTuple_Locator(
             len(pagelistenv_rawdata),
             pagelistenv_key.location + pagelistenv_key.allocation,
@@ -1108,7 +1178,7 @@ class NTuple(CascadeNode):
         self.__dict__.pop("_existing_footer", None)
         self.__dict__.pop("_existing_page_list_envelopes", None)
 
-    def sync(self, sink):
+    def sync(self, sink: Any) -> None:
         """
         Pushes everything written so far to storage, along with the FreeSegments
         record and the file header, which ``add_rblob`` may have made stale by
@@ -1126,10 +1196,10 @@ class NTuple(CascadeNode):
 
     def add_rblob(
         self,
-        sink,
-        raw_data,
-        uncompressed_bytes,
-    ):
+        sink: Any,
+        raw_data: Any,
+        uncompressed_bytes: int,
+    ) -> RBlob_Key:
         # The strings included with the RBlob ("RBlob", "", "")
         strings_size = 8
 
@@ -1152,7 +1222,7 @@ class NTuple(CascadeNode):
         # no set_file_length or flush here: see sync
         return key
 
-    def write(self, sink):
+    def write(self, sink: Any) -> None:
         #### Header ##############################
         header_raw_data = self._header.serialize()
         self._header_key = self.add_rblob(sink, header_raw_data, len(header_raw_data))
@@ -1193,7 +1263,7 @@ class NTuple(CascadeNode):
         self.sync(sink)
 
 
-def _to_packed_form(form):
+def _to_packed_form(form: awkward.forms.Form) -> awkward.forms.Form:
     match form.__class__:
         case awkward.forms.BitMaskedForm | awkward.forms.ByteMaskedForm:
             return awkward.forms.IndexedOptionForm(
@@ -1249,7 +1319,7 @@ def _to_packed_form(form):
             raise NotImplementedError(msg)
 
 
-def _contains_unknown(form_dict):
+def _contains_unknown(form_dict: Any) -> bool:
     """Whether a form (as ``Form.to_dict``) contains Awkward's "unknown" type."""
     if isinstance(form_dict, dict):
         return form_dict.get("class") == "EmptyArray" or any(
@@ -1260,7 +1330,7 @@ def _contains_unknown(form_dict):
     return False
 
 
-def _matches_except_unknown(data_form, form):
+def _matches_except_unknown(data_form: Any, form: Any) -> bool:
     """
     Whether two forms (as ``Form.to_dict``) are equal, except where ``data_form``
     has Awkward's "unknown" type, which matches anything. Record fields are
@@ -1296,10 +1366,10 @@ def _matches_except_unknown(data_form, form):
         return len(data_form) == len(form) and all(
             _matches_except_unknown(x, y) for x, y in zip(data_form, form, strict=True)
         )
-    return data_form == form
+    return bool(data_form == form)
 
 
-def _to_packed(layout):
+def _to_packed(layout: Any) -> Any:
     """
     This is similar to `to_packed` in Awkward, but a bit more consistent.
     """
@@ -1405,7 +1475,7 @@ def _to_packed(layout):
             raise NotImplementedError(msg)
 
 
-def _reorder_fields_to_match_form(layout, form):
+def _reorder_fields_to_match_form(layout: Any, form: awkward.forms.Form) -> Any:
     """
     Recursively reorders record fields in `layout` to match `form`'s field
     order, at every level of nesting (not just the top level). `layout` and
@@ -1441,7 +1511,7 @@ def _reorder_fields_to_match_form(layout, form):
     return layout
 
 
-def _regularize_input_type_to_awkward(obj):
+def _regularize_input_type_to_awkward(obj: Any) -> Any:
     import awkward
 
     if uproot._util.from_module(obj, "pandas"):

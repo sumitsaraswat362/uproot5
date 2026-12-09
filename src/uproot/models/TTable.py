@@ -174,9 +174,9 @@ in file {self.file.file_path}"""
             )
             self._columns.append(column)
 
-    base_names_versions = []
-    member_names = ["fN", "fMaxIndex", "fSize"]
-    class_flags = {"has_read_object_any": True}
+    base_names_versions: ClassVar[list[tuple[str, int]]] = []
+    member_names: ClassVar[list[str]] = ["fN", "fMaxIndex", "fSize"]
+    class_flags: ClassVar[dict[str, Any]] = {"has_read_object_any": True}
     class_code = None
 
 
@@ -185,7 +185,9 @@ class Model_TTableDescriptor(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TTableDescriptor``.
     """
 
-    known_versions = {4: Model_TTableDescriptor_v4}
+    known_versions: ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        4: Model_TTableDescriptor_v4
+    }
 
 
 _ttable4_format1 = struct.Struct(">iqq")
@@ -261,9 +263,9 @@ in file {self.file.file_path}"""
         view.flags.writeable = False
         return view
 
-    base_names_versions = []
-    member_names = ["fN", "fMaxIndex", "fSize"]
-    class_flags = {"has_read_object_any": True}
+    base_names_versions: ClassVar[list[tuple[str, int]]] = []
+    member_names: ClassVar[list[str]] = ["fN", "fMaxIndex", "fSize"]
+    class_flags: ClassVar[dict[str, Any]] = {"has_read_object_any": True}
     class_code = None
 
 
@@ -272,7 +274,9 @@ class Model_TTable(uproot.model.DispatchByVersion):
     A :doc:`uproot.model.DispatchByVersion` for ``TTable``.
     """
 
-    known_versions = {4: Model_TTable_v4}
+    known_versions: ClassVar[dict[int, type[uproot.model.VersionedModel]]] = {
+        4: Model_TTable_v4
+    }
 
 
 uproot.classes["TDataSet"] = Model_TDataSet

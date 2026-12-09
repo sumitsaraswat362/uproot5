@@ -182,15 +182,6 @@ module = [
   "zstandard.*"
 ]
 
-[[tool.mypy.overrides]]
-ignore_errors = true
-module = [
-  "uproot",
-  "uproot._dask",
-  "uproot._graphed",
-  "uproot.writing.*"
-]
-
 [tool.pyrefly]
 ignore-missing-imports = [
   "ROOT",
@@ -236,6 +227,7 @@ replace-untyped-imports-with-any = [
 ]
 
 [tool.pyrefly.errors]
+bad-override-param-name = false
 not-callable = true
 unknown-argument-type = "error"
 unknown-attribute-type = "error"
@@ -301,7 +293,6 @@ ignore = [
   "PLR",
   "PLW0120",  # else on loop without break
   "PLW1641",  # __eq__ without __hash__
-  "RUF012",  # enforces type annotations on a codebase that lacks type annotations
   "S307",  # no eval allowed
   "SIM103",  # interferes with my if-elif-elif-else blocks
   "SIM114",  # combine `if` branches using logical `or` operator

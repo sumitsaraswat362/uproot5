@@ -22,16 +22,28 @@ __lazy_modules__ = {
     "awkward",
     "collections.abc",
     "numpy",
+    "typing",
     "uproot.behaviors.TProfile",
     "uproot.compression",
     "uproot.extras",
+    "uproot.model",
+    "uproot.models.TArray",
+    "uproot.models.TAtt",
+    "uproot.models.TH",
+    "uproot.models.THashList",
+    "uproot.models.TList",
+    "uproot.models.TNamed",
+    "uproot.models.TObjString",
+    "uproot.models.TObject",
+    "uproot.models.TString",
     "uproot.pyroot",
     "uproot.writing._cascade",
     "uproot.writing._cascadentuple",
     "uproot.writing.writable",
 }
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from typing import Any, cast
 
 import awkward
 import numpy
@@ -39,6 +51,16 @@ import numpy
 import uproot.behaviors.TProfile
 import uproot.compression
 import uproot.extras
+import uproot.model
+import uproot.models.TArray
+import uproot.models.TAtt
+import uproot.models.TH
+import uproot.models.THashList
+import uproot.models.TList
+import uproot.models.TNamed
+import uproot.models.TObject
+import uproot.models.TObjString
+import uproot.models.TString
 import uproot.pyroot
 import uproot.writing
 import uproot.writing._cascade
@@ -46,7 +68,12 @@ import uproot.writing._cascadentuple
 import uproot.writing.writable
 
 
-def add_to_directory(obj, name, directory, streamers):
+def add_to_directory(
+    obj: Any,
+    name: str,
+    directory: uproot.writing.writable.WritableDirectory,
+    streamers: list[Any],
+) -> None:
     """
     Args:
         obj: Object to attempt to recognize as something that can be written to a
@@ -78,11 +105,14 @@ def add_to_directory(obj, name, directory, streamers):
     else:
         writable = to_writable(obj)
 
-        for rawstreamer in writable.class_rawstreamers:
-            if isinstance(rawstreamer, tuple):
-                streamers.append(uproot.writing._cascade.RawStreamerInfo(*rawstreamer))
-            else:
-                streamers.append(rawstreamer)
+        if writable.class_rawstreamers is not None:
+            for rawstreamer in writable.class_rawstreamers:
+                if isinstance(rawstreamer, tuple):
+                    streamers.append(
+                        uproot.writing._cascade.RawStreamerInfo(*rawstreamer)
+                    )
+                else:
+                    streamers.append(rawstreamer)
 
         uncompressed_data = writable.serialize(name=name)
         compressed_data = uproot.compression.compress(
@@ -106,7 +136,7 @@ def add_to_directory(obj, name, directory, streamers):
         )
 
 
-def to_writable(obj):
+def to_writable(obj: Any) -> Any:
     """
     Converts arbitrary Python object ``obj`` to a writable :doc:`uproot.model.Model`
     if possible; raises ``TypeError`` otherwise.
@@ -158,7 +188,7 @@ def to_writable(obj):
         and hasattr(obj, "counts")
     ):
         # boost_histogram is used in _fXbins_maybe_regular *if* this is such a type
-        boost_histogram = None
+        boost_histogram: Any = None
         if (
             type(obj).__module__ == "boost_histogram"
             or type(obj).__module__.startswith("boost_histogram.")
@@ -218,11 +248,16 @@ def to_writable(obj):
 
         # from here on, obj.kind == "COUNT"
         if boost_histogram is not None:
-            data = numpy.pad(obj.values(flow=True), flow_padding)
+            data = numpy.pad(
+                obj.values(flow=True), cast("list[tuple[int, int]]", flow_padding)
+            )
             data = data.astype(data.dtype.newbyteorder(">"))
             fSumw2 = None
             if obj.storage_type == boost_histogram.storage.Weight:
-                fSumw2 = numpy.pad(obj.variances(flow=True), flow_padding)
+                fSumw2 = numpy.pad(
+                    obj.variances(flow=True),
+                    cast("list[tuple[int, int]]", flow_padding),
+                )
                 fSumw2 = fSumw2.astype(">f8")
             data_noflow = obj.values(flow=False)
 
@@ -600,7 +635,9 @@ def to_writable(obj):
         )
 
 
-def _axis_edges_and_labels(axis, boost_histogram):
+def _axis_edges_and_labels(
+    axis: Any, boost_histogram: Any
+) -> tuple[numpy.ndarray[Any, numpy.dtype[numpy.float64]], Any]:
     """
     Returns the bin edges (as float64) and the TAxis labels (or None) of a
     PlottableHistogram axis.
@@ -630,7 +667,7 @@ def _axis_edges_and_labels(axis, boost_histogram):
     return numpy.append(pairs[:, 0], pairs[-1, 1]), None
 
 
-def _fXbins_maybe_regular(axis, edges, boost_histogram):
+def _fXbins_maybe_regular(axis: Any, edges: Any, boost_histogram: Any) -> Any:
     if boost_histogram is None:
         fXmin, fXmax = edges[0], edges[-1]
         if numpy.allclose(edges, numpy.linspace(fXmin, fXmax, len(edges))):
@@ -647,7 +684,7 @@ def _fXbins_maybe_regular(axis, edges, boost_histogram):
             return axis.edges
 
 
-def _fLabels_maybe_categorical(axis, boost_histogram):
+def _fLabels_maybe_categorical(axis: Any, boost_histogram: Any) -> Any:
     if not isinstance(
         axis, (boost_histogram.axis.IntCategory, boost_histogram.axis.StrCategory)
     ):
@@ -658,16 +695,16 @@ def _fLabels_maybe_categorical(axis, boost_histogram):
     return _to_fLabels(labels)
 
 
-def _to_fLabels(labels):
-    labels = to_THashList([to_TObjString(label) for label in labels])
+def _to_fLabels(labels: Iterable[str]) -> uproot.models.THashList.Model_THashList:
+    thashlist = to_THashList([to_TObjString(label) for label in labels])
     # we need to set the TObject.fUniqueID to the index of the bin as done by TAxis::SetBinLabel
-    for i, label in enumerate(labels):
+    for i, label in enumerate(cast("Iterable[Any]", thashlist)):
         label._bases[0]._members["@fUniqueID"] = i + 1
 
-    return labels
+    return thashlist
 
 
-def _root_stats_1d(entries, edges):
+def _root_stats_1d(entries: Any, edges: Any) -> tuple[Any, Any, Any, Any]:
     centers = (edges[:-1] + edges[1:]) / 2.0
 
     fTsumw = fTsumw2 = entries.sum()
@@ -677,7 +714,9 @@ def _root_stats_1d(entries, edges):
     return fTsumw, fTsumw2, fTsumwx, fTsumwx2
 
 
-def _root_stats_2d(entries, xedges, yedges):
+def _root_stats_2d(
+    entries: Any, xedges: Any, yedges: Any
+) -> tuple[Any, Any, Any, Any, Any, Any, Any]:
     xcenters = (xedges[:-1] + xedges[1:]) / 2.0
     ycenters = (yedges[:-1] + yedges[1:]) / 2.0
     fTsumw = fTsumw2 = entries.sum()
@@ -689,7 +728,9 @@ def _root_stats_2d(entries, xedges, yedges):
     return fTsumw, fTsumw2, fTsumwx, fTsumwx2, fTsumwy, fTsumwy2, fTsumwxy
 
 
-def _root_stats_3d(entries, xedges, yedges, zedges):
+def _root_stats_3d(
+    entries: Any, xedges: Any, yedges: Any, zedges: Any
+) -> tuple[Any, ...]:
     xcenters = (xedges[:-1] + xedges[1:]) / 2.0
     ycenters = (yedges[:-1] + yedges[1:]) / 2.0
     zcenters = (zedges[:-1] + zedges[1:]) / 2.0
@@ -721,7 +762,7 @@ def _root_stats_3d(entries, xedges, yedges, zedges):
     )
 
 
-def to_TString(string):
+def to_TString(string: str | bytes) -> uproot.models.TString.Model_TString:
     """
     This function is for developers to create TString objects that can be
     written to ROOT files, to implement conversion routines.
@@ -738,7 +779,7 @@ def to_TString(string):
     return tstring
 
 
-def to_TObjString(string):
+def to_TObjString(string: str | bytes) -> uproot.models.TObjString.Model_TObjString:
     """
     This function is for developers to create TObjString objects that can be
     written to ROOT files, to implement conversion routines.
@@ -750,13 +791,13 @@ def to_TObjString(string):
     tobjstring._cursor = None
     tobjstring._parent = None
     tobjstring._members = {}
-    tobjstring._bases = (tobject,)
+    tobjstring._bases = [tobject]
     tobjstring._num_bytes = len(string) + (1 if len(string) < 255 else 5) + 16
     tobjstring._instance_version = 1
     return tobjstring
 
 
-def to_TList(data, name=""):
+def to_TList(data: Iterable[Any], name: str = "") -> uproot.models.TList.Model_TList:
     """
     Args:
         data (:doc:`uproot.model.Model`): Python iterable to convert into a TList.
@@ -785,7 +826,9 @@ def to_TList(data, name=""):
     return tlist
 
 
-def to_THashList(data, name=""):
+def to_THashList(
+    data: Iterable[Any], name: str = ""
+) -> uproot.models.THashList.Model_THashList:
     """
     Args:
         data (:doc:`uproot.model.Model`): Python iterable to convert into a THashList.
@@ -809,7 +852,7 @@ def to_THashList(data, name=""):
     return thashlist
 
 
-def to_TArray(data):
+def to_TArray(data: numpy.ndarray[Any, Any]) -> Any:
     """
     Args:
         data (numpy.ndarray): The array to convert to big-endian and wrap as
@@ -845,31 +888,31 @@ def to_TArray(data):
 
 
 def to_TAxis(
-    fName,
-    fTitle,
-    fNbins,
-    fXmin,
-    fXmax,
-    fXbins=None,
-    fFirst=0,
-    fLast=0,
-    fBits2=0,
-    fTimeDisplay=False,
-    fTimeFormat="",
-    fLabels=None,
-    fModLabs=None,
-    fNdivisions=510,
-    fAxisColor=1,
-    fLabelColor=1,
-    fLabelFont=42,
-    fLabelOffset=0.005,
-    fLabelSize=0.035,
-    fTickLength=0.03,
-    fTitleOffset=1.0,
-    fTitleSize=0.035,
-    fTitleColor=1,
-    fTitleFont=42,
-):
+    fName: str,
+    fTitle: str,
+    fNbins: int,
+    fXmin: float,
+    fXmax: float,
+    fXbins: Any = None,
+    fFirst: int = 0,
+    fLast: int = 0,
+    fBits2: int = 0,
+    fTimeDisplay: bool = False,
+    fTimeFormat: str | uproot.models.TString.Model_TString = "",
+    fLabels: Any = None,
+    fModLabs: Any = None,
+    fNdivisions: int = 510,
+    fAxisColor: int = 1,
+    fLabelColor: int = 1,
+    fLabelFont: int = 42,
+    fLabelOffset: float = 0.005,
+    fLabelSize: float = 0.035,
+    fTickLength: float = 0.03,
+    fTitleOffset: float = 1.0,
+    fTitleSize: float = 0.035,
+    fTitleColor: int = 1,
+    fTitleFont: int = 42,
+) -> uproot.models.TH.Model_TAxis_v10:
     """
     Args:
         fName (str): Internal name of axis, usually ``"xaxis"``, ``"yaxis"``, ``"zaxis"``.
@@ -956,40 +999,40 @@ def to_TAxis(
 
 
 def to_TH1x(
-    fName,
-    fTitle,
-    data,
-    fEntries,
-    fTsumw,
-    fTsumw2,
-    fTsumwx,
-    fTsumwx2,
-    fSumw2,
-    fXaxis,
-    fYaxis=None,
-    fZaxis=None,
-    fNcells=None,
-    fBarOffset=0,
-    fBarWidth=1000,
-    fMaximum=-1111.0,
-    fMinimum=-1111.0,
-    fNormFactor=0.0,
-    fContour=None,
-    fOption="",
-    fFunctions=None,
-    fBufferSize=0,
-    fBuffer=None,
-    fBinStatErrOpt=0,
-    fStatOverflows=2,
-    fLineColor=602,
-    fLineStyle=1,
-    fLineWidth=1,
-    fFillColor=0,
-    fFillStyle=1001,
-    fMarkerColor=1,
-    fMarkerStyle=1,
-    fMarkerSize=1.0,
-):
+    fName: str | None,
+    fTitle: str,
+    data: Any,
+    fEntries: float,
+    fTsumw: float,
+    fTsumw2: float,
+    fTsumwx: float,
+    fTsumwx2: float,
+    fSumw2: Any,
+    fXaxis: Any,
+    fYaxis: Any = None,
+    fZaxis: Any = None,
+    fNcells: int | None = None,
+    fBarOffset: int = 0,
+    fBarWidth: int = 1000,
+    fMaximum: float = -1111.0,
+    fMinimum: float = -1111.0,
+    fNormFactor: float = 0.0,
+    fContour: Any = None,
+    fOption: str = "",
+    fFunctions: Any = None,
+    fBufferSize: int | None = 0,
+    fBuffer: Any = None,
+    fBinStatErrOpt: int = 0,
+    fStatOverflows: int = 2,
+    fLineColor: int = 602,
+    fLineStyle: int = 1,
+    fLineWidth: int = 1,
+    fFillColor: int = 0,
+    fFillStyle: int = 1001,
+    fMarkerColor: int = 1,
+    fMarkerStyle: int = 1,
+    fMarkerSize: float = 1.0,
+) -> Any:
     """
     Args:
         fName (None or str): Temporary name, will be overwritten by the writing
@@ -1145,6 +1188,7 @@ def to_TH1x(
 
     th1._deeply_writable = tlist_fFunctions._deeply_writable
 
+    cls: type[uproot.model.VersionedModel]
     if isinstance(tarray_data, uproot.models.TArray.Model_TArrayC):
         cls = uproot.models.TH.Model_TH1C_v3
     elif isinstance(tarray_data, uproot.models.TArray.Model_TArrayS):
@@ -1168,44 +1212,44 @@ def to_TH1x(
 
 
 def to_TH2x(
-    fName,
-    fTitle,
-    data,
-    fEntries,
-    fTsumw,
-    fTsumw2,
-    fTsumwx,
-    fTsumwx2,
-    fTsumwy,
-    fTsumwy2,
-    fTsumwxy,
-    fSumw2,
-    fXaxis,
-    fYaxis,
-    fZaxis=None,
-    fScalefactor=1.0,
-    fNcells=None,
-    fBarOffset=0,
-    fBarWidth=1000,
-    fMaximum=-1111.0,
-    fMinimum=-1111.0,
-    fNormFactor=0.0,
-    fContour=None,
-    fOption="",
-    fFunctions=None,
-    fBufferSize=0,
-    fBuffer=None,
-    fBinStatErrOpt=0,
-    fStatOverflows=2,
-    fLineColor=602,
-    fLineStyle=1,
-    fLineWidth=1,
-    fFillColor=0,
-    fFillStyle=1001,
-    fMarkerColor=1,
-    fMarkerStyle=1,
-    fMarkerSize=1.0,
-):
+    fName: str | None,
+    fTitle: str,
+    data: Any,
+    fEntries: float,
+    fTsumw: float,
+    fTsumw2: float,
+    fTsumwx: float,
+    fTsumwx2: float,
+    fTsumwy: float,
+    fTsumwy2: float,
+    fTsumwxy: float,
+    fSumw2: Any,
+    fXaxis: Any,
+    fYaxis: Any,
+    fZaxis: Any = None,
+    fScalefactor: float = 1.0,
+    fNcells: int | None = None,
+    fBarOffset: int = 0,
+    fBarWidth: int = 1000,
+    fMaximum: float = -1111.0,
+    fMinimum: float = -1111.0,
+    fNormFactor: float = 0.0,
+    fContour: Any = None,
+    fOption: str = "",
+    fFunctions: Any = None,
+    fBufferSize: int | None = 0,
+    fBuffer: Any = None,
+    fBinStatErrOpt: int = 0,
+    fStatOverflows: int = 2,
+    fLineColor: int = 602,
+    fLineStyle: int = 1,
+    fLineWidth: int = 1,
+    fFillColor: int = 0,
+    fFillStyle: int = 1001,
+    fMarkerColor: int = 1,
+    fMarkerStyle: int = 1,
+    fMarkerSize: float = 1.0,
+) -> Any:
     """
     Args:
         fName (None or str): Temporary name, will be overwritten by the writing
@@ -1309,6 +1353,7 @@ def to_TH2x(
     th2._members["fTsumwy2"] = fTsumwy2
     th2._members["fTsumwxy"] = fTsumwxy
 
+    cls: type[uproot.model.VersionedModel]
     if isinstance(tarray_data, uproot.models.TArray.Model_TArrayC):
         cls = uproot.models.TH.Model_TH2C_v4
     elif isinstance(tarray_data, uproot.models.TArray.Model_TArrayS):
@@ -1333,47 +1378,47 @@ def to_TH2x(
 
 
 def to_TH3x(
-    fName,
-    fTitle,
-    data,
-    fEntries,
-    fTsumw,
-    fTsumw2,
-    fTsumwx,
-    fTsumwx2,
-    fTsumwy,
-    fTsumwy2,
-    fTsumwxy,
-    fTsumwz,
-    fTsumwz2,
-    fTsumwxz,
-    fTsumwyz,
-    fSumw2,
-    fXaxis,
-    fYaxis,
-    fZaxis,
-    fNcells=None,
-    fBarOffset=0,
-    fBarWidth=1000,
-    fMaximum=-1111.0,
-    fMinimum=-1111.0,
-    fNormFactor=0.0,
-    fContour=None,
-    fOption="",
-    fFunctions=None,
-    fBufferSize=0,
-    fBuffer=None,
-    fBinStatErrOpt=0,
-    fStatOverflows=2,
-    fLineColor=602,
-    fLineStyle=1,
-    fLineWidth=1,
-    fFillColor=0,
-    fFillStyle=1001,
-    fMarkerColor=1,
-    fMarkerStyle=1,
-    fMarkerSize=1.0,
-):
+    fName: str | None,
+    fTitle: str,
+    data: Any,
+    fEntries: float,
+    fTsumw: float,
+    fTsumw2: float,
+    fTsumwx: float,
+    fTsumwx2: float,
+    fTsumwy: float,
+    fTsumwy2: float,
+    fTsumwxy: float,
+    fTsumwz: float,
+    fTsumwz2: float,
+    fTsumwxz: float,
+    fTsumwyz: float,
+    fSumw2: Any,
+    fXaxis: Any,
+    fYaxis: Any,
+    fZaxis: Any,
+    fNcells: int | None = None,
+    fBarOffset: int = 0,
+    fBarWidth: int = 1000,
+    fMaximum: float = -1111.0,
+    fMinimum: float = -1111.0,
+    fNormFactor: float = 0.0,
+    fContour: Any = None,
+    fOption: str = "",
+    fFunctions: Any = None,
+    fBufferSize: int | None = 0,
+    fBuffer: Any = None,
+    fBinStatErrOpt: int = 0,
+    fStatOverflows: int = 2,
+    fLineColor: int = 602,
+    fLineStyle: int = 1,
+    fLineWidth: int = 1,
+    fFillColor: int = 0,
+    fFillStyle: int = 1001,
+    fMarkerColor: int = 1,
+    fMarkerStyle: int = 1,
+    fMarkerSize: float = 1.0,
+) -> Any:
     """
     Args:
         fName (None or str): Temporary name, will be overwritten by the writing
@@ -1487,6 +1532,7 @@ def to_TH3x(
     th3._members["fTsumwxz"] = fTsumwxz
     th3._members["fTsumwyz"] = fTsumwyz
 
+    cls: type[uproot.model.VersionedModel]
     if isinstance(tarray_data, uproot.models.TArray.Model_TArrayC):
         cls = uproot.models.TH.Model_TH3C_v4
     elif isinstance(tarray_data, uproot.models.TArray.Model_TArrayS):
@@ -1511,47 +1557,47 @@ def to_TH3x(
 
 
 def to_TProfile(
-    fName,
-    fTitle,
-    data,
-    fEntries,
-    fTsumw,
-    fTsumw2,
-    fTsumwx,
-    fTsumwx2,
-    fTsumwy,
-    fTsumwy2,
-    fSumw2,
-    fBinEntries,
-    fBinSumw2,
-    fXaxis,
-    fYaxis=None,
-    fZaxis=None,
-    fYmin=0.0,
-    fYmax=0.0,
-    fErrorMode=0,
-    fNcells=None,
-    fBarOffset=0,
-    fBarWidth=1000,
-    fMaximum=-1111.0,
-    fMinimum=-1111.0,
-    fNormFactor=0.0,
-    fContour=None,
-    fOption="",
-    fFunctions=None,
-    fBufferSize=0,
-    fBuffer=None,
-    fBinStatErrOpt=0,
-    fStatOverflows=2,
-    fLineColor=602,
-    fLineStyle=1,
-    fLineWidth=1,
-    fFillColor=0,
-    fFillStyle=1001,
-    fMarkerColor=1,
-    fMarkerStyle=1,
-    fMarkerSize=1.0,
-):
+    fName: str | None,
+    fTitle: str,
+    data: Any,
+    fEntries: float,
+    fTsumw: float,
+    fTsumw2: float,
+    fTsumwx: float,
+    fTsumwx2: float,
+    fTsumwy: float,
+    fTsumwy2: float,
+    fSumw2: Any,
+    fBinEntries: Any,
+    fBinSumw2: Any,
+    fXaxis: Any,
+    fYaxis: Any = None,
+    fZaxis: Any = None,
+    fYmin: float = 0.0,
+    fYmax: float = 0.0,
+    fErrorMode: int = 0,
+    fNcells: int | None = None,
+    fBarOffset: int = 0,
+    fBarWidth: int = 1000,
+    fMaximum: float = -1111.0,
+    fMinimum: float = -1111.0,
+    fNormFactor: float = 0.0,
+    fContour: Any = None,
+    fOption: str = "",
+    fFunctions: Any = None,
+    fBufferSize: int | None = 0,
+    fBuffer: Any = None,
+    fBinStatErrOpt: int = 0,
+    fStatOverflows: int = 2,
+    fLineColor: int = 602,
+    fLineStyle: int = 1,
+    fLineWidth: int = 1,
+    fFillColor: int = 0,
+    fFillStyle: int = 1001,
+    fMarkerColor: int = 1,
+    fMarkerStyle: int = 1,
+    fMarkerSize: float = 1.0,
+) -> Any:
     """
     Args:
         fName (None or str): Temporary name, will be overwritten by the writing
@@ -1681,51 +1727,51 @@ def to_TProfile(
 
 
 def to_TProfile2D(
-    fName,
-    fTitle,
-    data,
-    fEntries,
-    fTsumw,
-    fTsumw2,
-    fTsumwx,
-    fTsumwx2,
-    fTsumwy,
-    fTsumwy2,
-    fTsumwxy,
-    fTsumwz,
-    fTsumwz2,
-    fSumw2,
-    fBinEntries,
-    fBinSumw2,
-    fXaxis,
-    fYaxis,
-    fZaxis=None,
-    fScalefactor=1.0,
-    fZmin=0.0,
-    fZmax=0.0,
-    fErrorMode=0,
-    fNcells=None,
-    fBarOffset=0,
-    fBarWidth=1000,
-    fMaximum=-1111.0,
-    fMinimum=-1111.0,
-    fNormFactor=0.0,
-    fContour=None,
-    fOption="",
-    fFunctions=None,
-    fBufferSize=0,
-    fBuffer=None,
-    fBinStatErrOpt=0,
-    fStatOverflows=2,
-    fLineColor=602,
-    fLineStyle=1,
-    fLineWidth=1,
-    fFillColor=0,
-    fFillStyle=1001,
-    fMarkerColor=1,
-    fMarkerStyle=1,
-    fMarkerSize=1.0,
-):
+    fName: str | None,
+    fTitle: str,
+    data: Any,
+    fEntries: float,
+    fTsumw: float,
+    fTsumw2: float,
+    fTsumwx: float,
+    fTsumwx2: float,
+    fTsumwy: float,
+    fTsumwy2: float,
+    fTsumwxy: float,
+    fTsumwz: float,
+    fTsumwz2: float,
+    fSumw2: Any,
+    fBinEntries: Any,
+    fBinSumw2: Any,
+    fXaxis: Any,
+    fYaxis: Any,
+    fZaxis: Any = None,
+    fScalefactor: float = 1.0,
+    fZmin: float = 0.0,
+    fZmax: float = 0.0,
+    fErrorMode: int = 0,
+    fNcells: int | None = None,
+    fBarOffset: int = 0,
+    fBarWidth: int = 1000,
+    fMaximum: float = -1111.0,
+    fMinimum: float = -1111.0,
+    fNormFactor: float = 0.0,
+    fContour: Any = None,
+    fOption: str = "",
+    fFunctions: Any = None,
+    fBufferSize: int | None = 0,
+    fBuffer: Any = None,
+    fBinStatErrOpt: int = 0,
+    fStatOverflows: int = 2,
+    fLineColor: int = 602,
+    fLineStyle: int = 1,
+    fLineWidth: int = 1,
+    fFillColor: int = 0,
+    fFillStyle: int = 1001,
+    fMarkerColor: int = 1,
+    fMarkerStyle: int = 1,
+    fMarkerSize: float = 1.0,
+) -> Any:
     """
     Args:
         fName (None or str): Temporary name, will be overwritten by the writing
@@ -1863,54 +1909,54 @@ def to_TProfile2D(
 
 
 def to_TProfile3D(
-    fName,
-    fTitle,
-    data,
-    fEntries,
-    fTsumw,
-    fTsumw2,
-    fTsumwx,
-    fTsumwx2,
-    fTsumwy,
-    fTsumwy2,
-    fTsumwxy,
-    fTsumwz,
-    fTsumwz2,
-    fTsumwxz,
-    fTsumwyz,
-    fTsumwt,
-    fTsumwt2,
-    fSumw2,
-    fBinEntries,
-    fBinSumw2,
-    fXaxis,
-    fYaxis,
-    fZaxis,
-    fTmin=0.0,
-    fTmax=0.0,
-    fErrorMode=0,
-    fNcells=None,
-    fBarOffset=0,
-    fBarWidth=1000,
-    fMaximum=-1111.0,
-    fMinimum=-1111.0,
-    fNormFactor=0.0,
-    fContour=None,
-    fOption="",
-    fFunctions=None,
-    fBufferSize=0,
-    fBuffer=None,
-    fBinStatErrOpt=0,
-    fStatOverflows=2,
-    fLineColor=602,
-    fLineStyle=1,
-    fLineWidth=1,
-    fFillColor=0,
-    fFillStyle=1001,
-    fMarkerColor=1,
-    fMarkerStyle=1,
-    fMarkerSize=1.0,
-):
+    fName: str | None,
+    fTitle: str,
+    data: Any,
+    fEntries: float,
+    fTsumw: float,
+    fTsumw2: float,
+    fTsumwx: float,
+    fTsumwx2: float,
+    fTsumwy: float,
+    fTsumwy2: float,
+    fTsumwxy: float,
+    fTsumwz: float,
+    fTsumwz2: float,
+    fTsumwxz: float,
+    fTsumwyz: float,
+    fTsumwt: float,
+    fTsumwt2: float,
+    fSumw2: Any,
+    fBinEntries: Any,
+    fBinSumw2: Any,
+    fXaxis: Any,
+    fYaxis: Any,
+    fZaxis: Any,
+    fTmin: float = 0.0,
+    fTmax: float = 0.0,
+    fErrorMode: int = 0,
+    fNcells: int | None = None,
+    fBarOffset: int = 0,
+    fBarWidth: int = 1000,
+    fMaximum: float = -1111.0,
+    fMinimum: float = -1111.0,
+    fNormFactor: float = 0.0,
+    fContour: Any = None,
+    fOption: str = "",
+    fFunctions: Any = None,
+    fBufferSize: int | None = 0,
+    fBuffer: Any = None,
+    fBinStatErrOpt: int = 0,
+    fStatOverflows: int = 2,
+    fLineColor: int = 602,
+    fLineStyle: int = 1,
+    fLineWidth: int = 1,
+    fFillColor: int = 0,
+    fFillStyle: int = 1001,
+    fMarkerColor: int = 1,
+    fMarkerStyle: int = 1,
+    fMarkerSize: float = 1.0,
+) -> Any:
     """
     Args:
         fName (None or str): Temporary name, will be overwritten by the writing
@@ -2053,8 +2099,18 @@ def to_TProfile3D(
     return tprofile3d
 
 
-def _profile_to_writable(obj, axes, axis_info, title, boost_histogram, flow_padding):
-    specs = {
+def _profile_to_writable(
+    obj: Any,
+    axes: Any,
+    axis_info: Any,
+    title: str,
+    boost_histogram: Any,
+    flow_padding: Any,
+) -> Any:
+    specs: dict[
+        int,
+        tuple[Any, tuple[str, ...], tuple[str, ...], tuple[str, ...]],
+    ] = {
         1: (
             to_TProfile,
             ("fXaxis",),
@@ -2199,6 +2255,7 @@ def _profile_to_writable(obj, axes, axis_info, title, boost_histogram, flow_padd
     # (categorical axes use bin centers 0.5, 1.5, ..., like ROOT's labels)
     noflow = (slice(1, -1),) * ndim
     noflow_entries = _fBinEntries[noflow]
+    axis_stats: tuple[Any, ...]
     if ndim == 1:
         axis_stats = _root_stats_1d(noflow_entries, axis_info[0][0])
     elif ndim == 2:
@@ -2251,7 +2308,7 @@ def _profile_to_writable(obj, axes, axis_info, title, boost_histogram, flow_padd
     )
 
 
-def _is_weighted_histogram(hist):
+def _is_weighted_histogram(hist: Any) -> bool:
     fSumw2 = hist.member("fSumw2", none_if_missing=True)
     if fSumw2 is None or len(fSumw2) == 0:
         return False
@@ -2261,28 +2318,28 @@ def _is_weighted_histogram(hist):
 
 
 def to_TEfficiency(
-    fName,
-    fTitle,
-    fPassedHistogram,
-    fTotalHistogram,
-    fStatisticOption="kFCP",
-    fConfLevel=0.682689492137,
-    fBeta_alpha=1.0,
-    fBeta_beta=1.0,
-    fBeta_bin_params=None,
-    fWeight=1.0,
-    use_weights=None,
-    posterior_mode=False,
-    shortest_interval=False,
-    fLineColor=1,
-    fLineStyle=1,
-    fLineWidth=1,
-    fFillColor=19,
-    fFillStyle=1001,
-    fMarkerColor=1,
-    fMarkerStyle=1,
-    fMarkerSize=1.0,
-):
+    fName: str | None,
+    fTitle: str,
+    fPassedHistogram: Any,
+    fTotalHistogram: Any,
+    fStatisticOption: str | int = "kFCP",
+    fConfLevel: float = 0.682689492137,
+    fBeta_alpha: float = 1.0,
+    fBeta_beta: float = 1.0,
+    fBeta_bin_params: Any = None,
+    fWeight: float = 1.0,
+    use_weights: bool | None = None,
+    posterior_mode: bool = False,
+    shortest_interval: bool = False,
+    fLineColor: int = 1,
+    fLineStyle: int = 1,
+    fLineWidth: int = 1,
+    fFillColor: int = 19,
+    fFillStyle: int = 1001,
+    fMarkerColor: int = 1,
+    fMarkerStyle: int = 1,
+    fMarkerSize: float = 1.0,
+) -> Any:
     """
     Args:
         fName (None or str): Name of the efficiency object (and the prefix of the
