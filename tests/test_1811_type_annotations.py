@@ -9,9 +9,11 @@ import typing
 import pytest
 
 import uproot
+import uproot._typing
 import uproot.behaviors.RNTuple
 import uproot.behaviors.TBranch
 import uproot.behaviors.TH1
+import uproot.behaviors.TH2Poly
 import uproot.behaviors.TProfile
 import uproot.behaviors.TTree
 import uproot.model
@@ -76,6 +78,8 @@ def test_mro_integrity():
 
 
 def test_runtime_type_hints_resolvable():
+    assert hasattr(uproot._typing, "PathLike")
+    assert hasattr(uproot.behaviors.TH2Poly, "TH2Poly")
     for obj in (
         uproot.reading.ReadOnlyDirectory,
         uproot.reading.ReadOnlyFile,
