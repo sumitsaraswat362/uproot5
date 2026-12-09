@@ -20,15 +20,27 @@ import ast
 import numbers
 import re
 import warnings
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 import numpy
 
 import uproot
 
-_registered_interpretations = set()
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping
+
+    import uproot.behaviors.TBranch
+    import uproot.interpretation.custom
+    import uproot.reading
+
+_registered_interpretations: set[
+    type[uproot.interpretation.custom.CustomInterpretation]
+] = set()
 
 
-def register_interpretation(cls):
+def register_interpretation(
+    cls: type[uproot.interpretation.custom.CustomInterpretation],
+) -> None:
     """
     Register a custom interpretation class.
 
@@ -43,7 +55,9 @@ def register_interpretation(cls):
     _registered_interpretations.add(cls)
 
 
-def unregister_interpretation(cls):
+def unregister_interpretation(
+    cls: type[uproot.interpretation.custom.CustomInterpretation],
+) -> None:
     """
     Unregister a custom interpretation class.
 
@@ -55,14 +69,14 @@ def unregister_interpretation(cls):
     _registered_interpretations.discard(cls)
 
 
-def _normalize_ftype(fType):
+def _normalize_ftype(fType: int | None) -> int | None:
     if fType is not None and uproot.const.kOffsetL < fType < uproot.const.kOffsetP:
         return fType - uproot.const.kOffsetL
     else:
         return fType
 
 
-def _ftype_to_dtype(fType):
+def _ftype_to_dtype(fType: int | None) -> numpy.dtype[Any]:
     fType = _normalize_ftype(fType)
     if fType == uproot.const.kBool:
         return numpy.dtype(numpy.bool_)
@@ -94,7 +108,7 @@ def _ftype_to_dtype(fType):
         raise NotNumerical()
 
 
-def _leaf_to_dtype(leaf, getdims):
+def _leaf_to_dtype(leaf: Any, getdims: bool) -> numpy.dtype[Any]:
     dims = ()
     if getdims:
         m = _title_has_dims.match(leaf.member("fTitle"))
@@ -143,8 +157,11 @@ _item_dim_pattern = re.compile(r"\[([1-9][0-9]*)\]")
 _item_any_pattern = re.compile(r"(\[.*\])")
 
 
-def _from_leaves_one(leaf, title, count_branch_name):
-    dims, is_jagged = (), False
+def _from_leaves_one(
+    leaf: Any, title: str, count_branch_name: str
+) -> tuple[tuple[int, ...], bool]:
+    dims: tuple[int, ...] = ()
+    is_jagged = False
 
     m = _title_has_dims.match(title)
     if m is not None:
@@ -165,7 +182,9 @@ def _from_leaves_one(leaf, title, count_branch_name):
     return dims, is_jagged
 
 
-def _from_leaves(branch, context):
+def _from_leaves(
+    branch: uproot.behaviors.TBranch.TBranch, context: MutableMapping[str, Any]
+) -> tuple[tuple[int, ...], bool]:
     if len(branch.member("fLeaves")) == 0:
         raise UnknownInterpretation(
             "leaf-list with zero leaves",
@@ -213,8 +232,11 @@ def _from_leaves(branch, context):
         return dims, is_jagged
 
 
-def _float16_double32_walk_ast(node, branch, source):
+def _float16_double32_walk_ast(
+    node: ast.AST, branch: uproot.behaviors.TBranch.TBranch, source: str
+) -> ast.expr:
     if isinstance(node, ast.AST):
+        out: ast.expr
         if (
             isinstance(node, ast.Name)
             and isinstance(node.ctx, ast.Load)
@@ -227,8 +249,10 @@ def _float16_double32_walk_ast(node, branch, source):
             and node.id.lower() == "twopi"
         ):
             out = ast.Constant(6.283185307179586)  # TMath::TwoPi()
-        elif isinstance(node, ast.Constant) and isinstance(node.value, numbers.Number):
-            out = ast.Constant(float(node.value))
+        elif isinstance(node, ast.Constant) and isinstance(
+            cast(Any, node.value), numbers.Number
+        ):
+            out = ast.Constant(float(cast(Any, node.value)))
         elif isinstance(node, ast.BinOp) and isinstance(
             node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)
         ):
@@ -258,7 +282,7 @@ def _float16_double32_walk_ast(node, branch, source):
             and isinstance(node.ctx, ast.Load)
             and len(node.elts) == 3
             and isinstance(node.elts[2], ast.Constant)
-            and isinstance(node.elts[2].value, numbers.Number)
+            and isinstance(cast(Any, node.elts[2]).value, numbers.Number)
         ):
             out = ast.List(
                 [
@@ -274,7 +298,10 @@ def _float16_double32_walk_ast(node, branch, source):
                 branch.file.file_path,
                 branch.object_path,
             )
-        out.lineno, out.col_offset = node.lineno, node.col_offset
+        out.lineno, out.col_offset = (
+            cast(Any, node).lineno,
+            cast(Any, node).col_offset,
+        )
         return out
 
     else:
@@ -285,26 +312,34 @@ def _float16_double32_walk_ast(node, branch, source):
         )
 
 
-def _float16_or_double32(branch, context, leaf, is_float16, dims):
+def _float16_or_double32(
+    branch: uproot.behaviors.TBranch.TBranch,
+    context: MutableMapping[str, Any],
+    leaf: Any,
+    is_float16: bool,
+    dims: tuple[int, ...],
+) -> uproot.interpretation.Interpretation:
     if leaf.classname in ("TLeafF16", "TLeafD32"):
         title = leaf.member("fTitle")
     elif branch.streamer is not None:
-        title = branch.streamer.title
+        title = cast(Any, branch.streamer).title
     else:
         title = ""
 
+    no_brackets = False
+    num_bits: int | None
     try:
         left = title.index("[")
         right = title.index("]")
 
     except (ValueError, AttributeError):
-        low, high, num_bits = 0, 0, "no brackets"  # distinct from "None"
+        low, high, num_bits, no_brackets = 0, 0, None, True
 
     else:
         source = title[left : right + 1]
 
         try:
-            parsed = ast.parse(source).body[0].value
+            parsed = cast(ast.Expr, ast.parse(source).body[0]).value
             transformed = ast.Expression(
                 _float16_double32_walk_ast(parsed, branch, source)
             )
@@ -329,10 +364,10 @@ def _float16_or_double32(branch, context, leaf, is_float16, dims):
             low, high, num_bits = spec
 
         else:
-            low, high, num_bits = 0, 0, "no brackets"
+            low, high, num_bits, no_brackets = 0, 0, None, True
 
     if not is_float16:
-        if num_bits == "no brackets":
+        if no_brackets:
             return uproot.interpretation.numerical.AsDtype(
                 numpy.dtype((">f4", dims)), numpy.dtype(("f8", dims))
             )
@@ -342,7 +377,7 @@ def _float16_or_double32(branch, context, leaf, is_float16, dims):
             return uproot.interpretation.numerical.AsDouble32(low, high, num_bits, dims)
 
     else:
-        if num_bits == "no brackets":
+        if no_brackets:
             return uproot.interpretation.numerical.AsFloat16(low, high, 12, dims)
         elif num_bits is None or not 2 <= num_bits <= 32:
             return uproot.interpretation.numerical.AsFloat16(low, high, 32, dims)
@@ -350,7 +385,11 @@ def _float16_or_double32(branch, context, leaf, is_float16, dims):
             return uproot.interpretation.numerical.AsFloat16(low, high, num_bits, dims)
 
 
-def interpretation_of(branch, context, simplify=True):
+def interpretation_of(
+    branch: uproot.behaviors.TBranch.TBranch,
+    context: MutableMapping[str, Any],
+    simplify: bool = True,
+) -> uproot.interpretation.Interpretation:
     """
     Args:
         branch (:doc:`uproot.behaviors.TBranch.TBranch`): The ``TBranch`` to
@@ -439,7 +478,7 @@ def interpretation_of(branch, context, simplify=True):
         elif len(branch.member("fLeaves")) == 1:
             leaf = branch.member("fLeaves")[0]
 
-            leaftype = uproot.const.kBase
+            leaftype: int | None = uproot.const.kBase
             if leaf.classname == "TLeafElement":
                 leaftype = _normalize_ftype(leaf.member("fType"))
 
@@ -451,7 +490,9 @@ def interpretation_of(branch, context, simplify=True):
             )
 
             if is_float16 or is_double32:
-                out = _float16_or_double32(branch, context, leaf, is_float16, dims)
+                out: uproot.interpretation.Interpretation = _float16_or_double32(
+                    branch, context, leaf, is_float16, dims
+                )
 
             else:
                 from_dtype = _leaf_to_dtype(leaf, getdims=False).newbyteorder(">")
@@ -468,7 +509,9 @@ def interpretation_of(branch, context, simplify=True):
             if leaf.member("fLeafCount") is None:
                 return out
             else:
-                return uproot.interpretation.jagged.AsJagged(out)
+                return uproot.interpretation.jagged.AsJagged(
+                    cast("uproot.interpretation.numerical.Numerical", out)
+                )
 
         else:
             if any(
@@ -481,9 +524,9 @@ def interpretation_of(branch, context, simplify=True):
                     branch.object_path,
                 )
 
-            from_dtype = []
+            from_dtype_fields: list[tuple[str, numpy.dtype[Any]]] = []
             for leaf in branch.member("fLeaves"):
-                from_dtype.append(
+                from_dtype_fields.append(
                     (
                         leaf.member("fName"),
                         _leaf_to_dtype(leaf, getdims=True).newbyteorder(">"),
@@ -491,12 +534,15 @@ def interpretation_of(branch, context, simplify=True):
                 )
 
             if context.get("swap_bytes", True):
-                to_dtype = [(name, dt.newbyteorder("=")) for name, dt in from_dtype]
+                to_dtype_fields = [
+                    (name, dt.newbyteorder("=")) for name, dt in from_dtype_fields
+                ]
             else:
-                to_dtype = from_dtype
+                to_dtype_fields = from_dtype_fields
 
             return uproot.interpretation.numerical.AsDtype(
-                numpy.dtype((from_dtype, dims)), numpy.dtype((to_dtype, dims))
+                numpy.dtype((from_dtype_fields, dims)),
+                numpy.dtype((to_dtype_fields, dims)),
             )
 
     except NotNumerical:
@@ -530,11 +576,11 @@ def interpretation_of(branch, context, simplify=True):
                 string_header=False,
             )
 
-            out = uproot.interpretation.objects.AsObjects(model_cls, branch)
+            obj_out = uproot.interpretation.objects.AsObjects(model_cls, branch)
             if simplify:
-                return out.simplify()
+                return obj_out.simplify()
             else:
-                return out
+                return obj_out
 
         if branch.streamer is not None:
             model_cls = parse_typename(
@@ -573,15 +619,15 @@ def interpretation_of(branch, context, simplify=True):
                     model_cls = uproot.containers.AsArray(True, False, model_cls, dims)
 
             if dims != () and not branch._streamer_isTClonesArray:
-                out = uproot.interpretation.objects.AsObjects(model_cls, branch)
-                out._forth = False
+                obj_out = uproot.interpretation.objects.AsObjects(model_cls, branch)
+                obj_out._forth = False
             else:
-                out = uproot.interpretation.objects.AsObjects(model_cls, branch)
+                obj_out = uproot.interpretation.objects.AsObjects(model_cls, branch)
 
             if simplify:
-                return out.simplify()
+                return obj_out.simplify()
             else:
-                return out
+                return obj_out
 
     raise UnknownInterpretation(
         "none of the rules matched",
@@ -600,8 +646,8 @@ _simplify_token_3 = re.compile(r"\s*<\s*")
 _simplify_token_4 = re.compile(r"\s*>\s*")
 
 
-def _simplify_token(token, is_token=True):
-    text = token.group(0) if is_token else token
+def _simplify_token(token: Any, is_token: bool = True) -> str:
+    text: str = token.group(0) if is_token else token
     text = _simplify_token_1.sub("*", text)
     text = _simplify_token_2.sub("::", text)
     text = _simplify_token_3.sub("<", text)
@@ -609,7 +655,9 @@ def _simplify_token(token, is_token=True):
     return text
 
 
-def _parse_error(pos, typename, file):
+def _parse_error(
+    pos: int, typename: str, file: uproot.reading.CommonFileMethods | None
+) -> NoReturn:
     in_file = ""
     if file is not None:
         in_file = f"\nin file {file.file_path}"
@@ -619,7 +667,13 @@ def _parse_error(pos, typename, file):
 {}{}""".format(pos, typename, "-" * (4 + pos) + "^", in_file))
 
 
-def _parse_expect(what, tokens, i, typename, file):
+def _parse_expect(
+    what: str | None,
+    tokens: list[re.Match[str]],
+    i: int,
+    typename: str,
+    file: uproot.reading.CommonFileMethods | None,
+) -> None:
     if i >= len(tokens):
         _parse_error(len(typename), typename, file)
 
@@ -627,7 +681,13 @@ def _parse_expect(what, tokens, i, typename, file):
         _parse_error(tokens[i].start() + 1, typename, file)
 
 
-def _parse_ignore_extra_arguments(tokens, i, typename, file, at_most):
+def _parse_ignore_extra_arguments(
+    tokens: list[re.Match[str]],
+    i: int,
+    typename: str,
+    file: uproot.reading.CommonFileMethods | None,
+    at_most: int,
+) -> int:
     while i < len(tokens) and tokens[i].group(0) == ",":
         if at_most == 0:
             _parse_error(tokens[i].start() + 1, typename, file)
@@ -637,14 +697,22 @@ def _parse_ignore_extra_arguments(tokens, i, typename, file, at_most):
     return i
 
 
-def _parse_maybe_quote(quoted, quote):
+def _parse_maybe_quote(quoted: str, quote: bool) -> Any:
     if quote:
         return quoted
     else:
         return eval(quoted)
 
 
-def _parse_node(tokens, i, typename, file, quote, header, inner_header):
+def _parse_node(
+    tokens: list[re.Match[str]],
+    i: int,
+    typename: str,
+    file: uproot.reading.CommonFileMethods | None,
+    quote: bool,
+    header: bool,
+    inner_header: bool,
+) -> tuple[int, Any]:
     _parse_expect(None, tokens, i, typename, file)
 
     has2 = i + 1 < len(tokens)
@@ -1124,14 +1192,15 @@ def _parse_node(tokens, i, typename, file, quote, header, inner_header):
             _parse_expect(">", tokens, i, typename, file)
             stop = tokens[i].span()[1]
 
-        classname = _simplify_token(typename[start:stop], is_token=False)
-        classname = uproot.model.classname_regularize(classname)
+        classname_raw = _simplify_token(typename[start:stop], is_token=False)
+        classname = uproot.model.classname_regularize(classname_raw)
 
         pointers = 0
         while classname.endswith("*"):
             pointers += 1
             classname = classname[:-1]
 
+        cls: Any
         if quote:
             cls = f"c({classname!r})"
             for _ in range(pointers):
@@ -1141,7 +1210,7 @@ def _parse_node(tokens, i, typename, file, quote, header, inner_header):
             for _ in range(pointers):
                 cls = uproot.containers.AsPointer(cls)
         else:
-            cls = file.class_named(classname)
+            cls = cast(Any, file).class_named(classname)
             for _ in range(pointers):
                 cls = uproot.containers.AsPointer(cls)
 
@@ -1149,13 +1218,13 @@ def _parse_node(tokens, i, typename, file, quote, header, inner_header):
 
 
 def parse_typename(
-    typename,
-    file=None,
-    quote=False,
-    outer_header=True,
-    inner_header=False,
-    string_header=False,
-):
+    typename: str,
+    file: uproot.reading.CommonFileMethods | None = None,
+    quote: bool = False,
+    outer_header: bool = True,
+    inner_header: bool = False,
+    string_header: bool = False,
+) -> Any:
     """
     Args:
         typename (str): The C++ type to parse.
@@ -1219,90 +1288,90 @@ class UnknownInterpretation(Exception):
     error, but attempting to use it to deserialize arrays is a fatal error.
     """
 
-    def __init__(self, reason, file_path, object_path):
+    def __init__(self, reason: str, file_path: Any, object_path: str | None) -> None:
         self.reason = reason
         self.file_path = file_path
         self.object_path = object_path
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<UnknownInterpretation {self.reason!r}>"
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"""{self.reason}
 in file {self.file_path}
 in object {self.object_path}"""
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         return "unknown"
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> NoReturn:
         raise self
 
     @property
-    def numpy_dtype(self):
+    def numpy_dtype(self) -> NoReturn:
         raise self
 
     def awkward_form(
         self,
-        file,
-        context=None,
-        index_format="i64",
-        header=False,
-        tobject_header=False,
-        breadcrumbs=(),
-    ):
+        file: uproot.reading.ReadOnlyFile,
+        context: MutableMapping[str, Any] | None = None,
+        index_format: str = "i64",
+        header: bool = False,
+        tobject_header: bool = False,
+        breadcrumbs: tuple[type[Any], ...] = (),
+    ) -> NoReturn:
         raise self
 
     @property
-    def basket_array(self):
+    def basket_array(self) -> NoReturn:
         raise self
 
     @property
-    def final_array(self):
+    def final_array(self) -> NoReturn:
         raise self
 
     @property
-    def hook_before_basket_array(self):
+    def hook_before_basket_array(self) -> NoReturn:
         raise self
 
     @property
-    def hook_after_basket_array(self):
+    def hook_after_basket_array(self) -> NoReturn:
         raise self
 
     @property
-    def hook_before_final_array(self):
+    def hook_before_final_array(self) -> NoReturn:
         raise self
 
     @property
-    def hook_before_library_finalize(self):
+    def hook_before_library_finalize(self) -> NoReturn:
         raise self
 
     @property
-    def hook_after_final_array(self):
+    def hook_after_final_array(self) -> NoReturn:
         raise self
 
     @property
-    def itemsize(self):
+    def itemsize(self) -> NoReturn:
         raise self
 
     @property
-    def from_dtype(self):
+    def from_dtype(self) -> NoReturn:
         raise self
 
     @property
-    def to_dtype(self):
+    def to_dtype(self) -> NoReturn:
         raise self
 
     @property
-    def content(self):
+    def content(self) -> NoReturn:
         raise self
 
     @property
-    def header_bytes(self):
+    def header_bytes(self) -> NoReturn:
         raise self
 
     @property
-    def size_1to5_bytes(self):
+    def size_1to5_bytes(self) -> NoReturn:
         raise self

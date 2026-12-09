@@ -19,11 +19,21 @@ __lazy_modules__ = {"awkward", "numpy", "threading"}
 
 import struct
 import threading
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import awkward
 import numpy
 
 import uproot
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, MutableMapping
+
+    import uproot.behaviors.TBranch
+    import uproot.interpretation.library
+    import uproot.models.TBasket
+    import uproot.reading
+    from uproot._typing import NDArrayAny
 
 _string_4byte_size = struct.Struct(">I")
 
@@ -89,29 +99,33 @@ class AsStrings(uproot.interpretation.Interpretation):
     }
 
     def __init__(
-        self, header_bytes=0, length_bytes="1-5", typename=None, original=None
-    ):
+        self,
+        header_bytes: int = 0,
+        length_bytes: Literal["1-5", "4"] = "1-5",
+        typename: str | None = None,
+        original: Any = None,
+    ) -> None:
         self._header_bytes = header_bytes
 
         if length_bytes in ("1-5", "4"):
-            self._length_bytes = length_bytes
+            self._length_bytes: Literal["1-5", "4"] = length_bytes
         else:
             raise ValueError("length_bytes must be '1-5' or '4'")
 
         self._typename = typename
         self._original = original
-        self._forth_code = None
+        self._forth_code: str | None = None
         self._threadlocal = threading.local()
 
     @property
-    def header_bytes(self):
+    def header_bytes(self) -> int:
         """
         The number of bytes to skip at the beginning of each entry.
         """
         return self._header_bytes
 
     @property
-    def length_bytes(self):
+    def length_bytes(self) -> Literal["1-5", "4"]:
         """
         Method used to determine the length of a string: "1-5" means one byte
         if the length is less than 256, otherwise the true length is in the
@@ -120,7 +134,7 @@ class AsStrings(uproot.interpretation.Interpretation):
         return self._length_bytes
 
     @property
-    def original(self):
+    def original(self) -> Any:
         """
         If not None, this was the original
         :ref:`uproot.interpretation.objects.AsObjects.model` from an
@@ -129,7 +143,7 @@ class AsStrings(uproot.interpretation.Interpretation):
         """
         return self._original
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         args = []
         if self._header_bytes != 0:
             args.append(f"header_bytes={self._header_bytes}")
@@ -137,7 +151,7 @@ class AsStrings(uproot.interpretation.Interpretation):
             args.append(f"length_bytes={self._length_bytes!r}")
         return "AsStrings({})".format(", ".join(args))
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, AsStrings)
             and self._header_bytes == other._header_bytes
@@ -145,25 +159,25 @@ class AsStrings(uproot.interpretation.Interpretation):
         )
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         if self._typename is None:
             return "char*"
         else:
             return self._typename
 
     @property
-    def numpy_dtype(self):
+    def numpy_dtype(self) -> numpy.dtype[Any]:
         return numpy.dtype(object)
 
     def awkward_form(
         self,
-        file,
-        context=None,
-        index_format="i64",
-        header=False,
-        tobject_header=False,
-        breadcrumbs=(),
-    ):
+        file: uproot.reading.ReadOnlyFile,
+        context: MutableMapping[str, Any] | None = None,
+        index_format: str = "i64",
+        header: bool = False,
+        tobject_header: bool = False,
+        breadcrumbs: tuple[type[Any], ...] = (),
+    ) -> Any:
         context = self._make_context(
             context, index_format, header, tobject_header, breadcrumbs
         )
@@ -174,20 +188,20 @@ class AsStrings(uproot.interpretation.Interpretation):
         )
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         return f"{type(self).__name__}({self._header_bytes},{self._length_bytes!r})"
 
     def basket_array(
         self,
-        data,
-        byte_offsets,
-        basket,
-        branch,
-        context,
-        cursor_offset,
-        library,
-        options,
-    ):
+        data: NDArrayAny,
+        byte_offsets: NDArrayAny | None,
+        basket: uproot.models.TBasket.Model_TBasket,
+        branch: uproot.behaviors.TBranch.TBranch,
+        context: MutableMapping[str, Any],
+        cursor_offset: int,
+        library: uproot.interpretation.library.Library,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         self.hook_before_basket_array(
             data=data,
             byte_offsets=byte_offsets,
@@ -245,7 +259,9 @@ class AsStrings(uproot.interpretation.Interpretation):
                         size = data[pos]
                         pos += 1
                         if size == 255:
-                            (size,) = _string_4byte_size.unpack(data[pos : pos + 4])
+                            (size,) = _string_4byte_size.unpack(
+                                cast(Any, data[pos : pos + 4])
+                            )
                             pos += 4
                         counts[entry_num] = size
                         entry_num += 1
@@ -259,7 +275,9 @@ class AsStrings(uproot.interpretation.Interpretation):
                     while True:
                         if pos >= len(data):
                             break
-                        (size,) = _string_4byte_size.unpack(data[pos : pos + 4])
+                        (size,) = _string_4byte_size.unpack(
+                            cast(Any, data[pos : pos + 4])
+                        )
                         pos += 4
                         counts[entry_num] = size
                         entry_num += 1
@@ -303,12 +321,12 @@ class AsStrings(uproot.interpretation.Interpretation):
             offsets[0] = 0
             numpy.cumsum(counts, out=offsets[1:])
 
-            data = data.tobytes()
+            raw_bytes: bytes = data.tobytes()
 
-        output = StringArray(offsets, data)
+        output = StringArray(offsets, raw_bytes)
 
         self.hook_after_basket_array(
-            data=data,
+            data=raw_bytes,
             byte_offsets=byte_offsets,
             basket=basket,
             branch=branch,
@@ -323,14 +341,14 @@ class AsStrings(uproot.interpretation.Interpretation):
 
     def final_array(
         self,
-        basket_arrays,
-        entry_start,
-        entry_stop,
-        entry_offsets,
-        library,
-        branch,
-        options,
-    ):
+        basket_arrays: dict[int, Any],
+        entry_start: int,
+        entry_stop: int,
+        entry_offsets: list[int],
+        library: uproot.interpretation.library.Library,
+        branch: uproot.behaviors.TBranch.TBranch,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         self.hook_before_final_array(
             basket_arrays=basket_arrays,
             entry_start=entry_start,
@@ -354,7 +372,7 @@ class AsStrings(uproot.interpretation.Interpretation):
             trimmed = uproot._util.trim_final(
                 awkward_arrays, entry_start, entry_stop, entry_offsets, library, branch
             )
-            output = awkward.concatenate(trimmed, mergebool=False, highlevel=False)
+            output: Any = awkward.concatenate(trimmed, mergebool=False, highlevel=False)
 
             self.hook_before_library_finalize(
                 basket_arrays=basket_arrays,
@@ -487,7 +505,7 @@ class AsStrings(uproot.interpretation.Interpretation):
         return output
 
 
-def _string_array_to_awkward(string_array):
+def _string_array_to_awkward(string_array: StringArray) -> Any:
     return awkward.Array(
         awkward.contents.ListOffsetArray(
             awkward.index.Index64(numpy.asarray(string_array.offsets, numpy.int64)),
@@ -515,11 +533,11 @@ class StringArray:
     :doc:`uproot.interpretation.library.Library`.
     """
 
-    def __init__(self, offsets, content):
+    def __init__(self, offsets: NDArrayAny, content: bytes) -> None:
         self._offsets = offsets
         self._content = content
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if len(self._content) > 100:
             left, right = self._content[:45], self._content[-45:]
             content = repr(left) + " ... " + repr(right)
@@ -528,7 +546,7 @@ class StringArray:
         return f"StringArray({self._offsets}, {content})"
 
     @property
-    def offsets(self):
+    def offsets(self) -> NDArrayAny:
         """
         Starting and stopping indexes for each string. The length of the
         ``offsets`` is one greater than the number of strings.
@@ -536,20 +554,20 @@ class StringArray:
         return self._offsets
 
     @property
-    def content(self):
+    def content(self) -> bytes:
         """
         Contiguous array of character data for all strings of the array.
         """
         return self._content
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: int) -> str:
         data = self._content[self._offsets[where] : self._offsets[where + 1]]
         return uproot._util.ensure_str(data)
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._offsets) - 1
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         start = self._offsets[0]
         content = self._content
         for stop in self._offsets[1:]:

@@ -10,9 +10,20 @@ from __future__ import annotations
 
 __lazy_modules__ = {"awkward"}
 
+from typing import TYPE_CHECKING, Any
+
 import awkward
 
 import uproot
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, MutableMapping
+
+    import uproot.behaviors.TBranch
+    import uproot.interpretation.library
+    import uproot.models.TBasket
+    import uproot.reading
+    from uproot._typing import NDArrayAny
 
 
 class AsGrouped(uproot.interpretation.Interpretation):
@@ -35,29 +46,36 @@ class AsGrouped(uproot.interpretation.Interpretation):
     a ``pandas.DataFrame``, etc.
     """
 
-    def __init__(self, branch, subbranches, typename=None):
+    def __init__(
+        self,
+        branch: uproot.behaviors.TBranch.TBranch,
+        subbranches: Mapping[str, uproot.interpretation.Interpretation | None],
+        typename: str | None = None,
+    ) -> None:
         self._branch = branch
         self._subbranches = subbranches
         self._typename = typename
 
     @property
-    def branch(self):
+    def branch(self) -> uproot.behaviors.TBranch.TBranch:
         """
         The ``TBranch`` that represents the group.
         """
         return self._branch
 
     @property
-    def subbranches(self):
+    def subbranches(
+        self,
+    ) -> Mapping[str, uproot.interpretation.Interpretation | None]:
         """
         The ``TBranches`` that contain the actual data.
         """
         return self._subbranches
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"AsGroup({self._branch}, {self._subbranches})"
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, AsGrouped)
             and self._branch == other._branch
@@ -65,7 +83,7 @@ class AsGrouped(uproot.interpretation.Interpretation):
         )
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         return "{}({},[{}])".format(
             type(self).__name__,
             self._branch.name,
@@ -77,7 +95,7 @@ class AsGrouped(uproot.interpretation.Interpretation):
         )
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         if self._typename is not None:
             return self._typename
         else:
@@ -91,13 +109,13 @@ class AsGrouped(uproot.interpretation.Interpretation):
 
     def awkward_form(
         self,
-        file,
-        context=None,
-        index_format="i64",
-        header=False,
-        tobject_header=False,
-        breadcrumbs=(),
-    ):
+        file: uproot.reading.ReadOnlyFile,
+        context: MutableMapping[str, Any] | None = None,
+        index_format: str = "i64",
+        header: bool = False,
+        tobject_header: bool = False,
+        breadcrumbs: tuple[type[Any], ...] = (),
+    ) -> Any:
         context = self._make_context(
             context, index_format, header, tobject_header, breadcrumbs
         )
@@ -111,15 +129,15 @@ class AsGrouped(uproot.interpretation.Interpretation):
 
     def basket_array(
         self,
-        data,
-        byte_offsets,
-        basket,
-        branch,
-        context,
-        cursor_offset,
-        library,
-        options,
-    ):
+        data: NDArrayAny,
+        byte_offsets: NDArrayAny | None,
+        basket: uproot.models.TBasket.Model_TBasket,
+        branch: uproot.behaviors.TBranch.TBranch,
+        context: MutableMapping[str, Any],
+        cursor_offset: int,
+        library: uproot.interpretation.library.Library,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         raise ValueError(
             """grouping branches like {} should not be read directly; instead read the subbranches:
 
@@ -136,14 +154,14 @@ in object {}""".format(
 
     def final_array(
         self,
-        basket_arrays,
-        entry_start,
-        entry_stop,
-        entry_offsets,
-        library,
-        branch,
-        options,
-    ):
+        basket_arrays: dict[int, Any],
+        entry_start: int,
+        entry_stop: int,
+        entry_offsets: list[int],
+        library: uproot.interpretation.library.Library,
+        branch: uproot.behaviors.TBranch.TBranch,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         raise ValueError(
             """grouping branches like {} should not be read directly; instead read the subbranches:
 

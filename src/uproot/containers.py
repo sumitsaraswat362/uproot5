@@ -15,6 +15,7 @@ import struct
 import types
 from collections.abc import KeysView, Mapping, Sequence, ValuesView
 from collections.abc import Set as AbstractSet
+from typing import TYPE_CHECKING, Any, cast
 
 import awkward
 import numpy
@@ -22,11 +23,19 @@ import numpy
 import uproot
 import uproot._awkwardforth
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, MutableMapping
+
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
+    from uproot._typing import NDArrayAny
+
 _stl_container_size = struct.Struct(">I")
 _stl_object_type = numpy.dtype(object)
 
 
-def _content_typename(content):
+def _content_typename(content: Any) -> str:
     if isinstance(content, numpy.dtype):
         return uproot.interpretation.numerical._dtype_kind_itemsize_to_typename[
             content.kind, content.itemsize
@@ -34,10 +43,10 @@ def _content_typename(content):
     elif isinstance(content, type):
         return uproot.model.classname_decode(content.__name__)[0]
     else:
-        return content.typename
+        return cast(str, content.typename)
 
 
-def _content_cache_key(content):
+def _content_cache_key(content: Any) -> str:
     if isinstance(content, numpy.dtype):
         bo = uproot.interpretation.numerical._numpy_byteorder_to_cache_key[
             content.byteorder
@@ -46,10 +55,10 @@ def _content_cache_key(content):
     elif isinstance(content, type):
         return content.__name__
     else:
-        return content.cache_key
+        return cast(str, content.cache_key)
 
 
-def _empty_like_nested(model):
+def _empty_like_nested(model: Any) -> NDArrayAny:
     """
     An empty array of the type that :ref:`uproot.containers._read_nested` returns.
     """
@@ -60,8 +69,16 @@ def _empty_like_nested(model):
 
 
 def _read_nested(
-    model, length, chunk, cursor, context, file, selffile, parent, header=True
-):
+    model: Any,
+    length: int,
+    chunk: uproot.source.chunk.Chunk,
+    cursor: uproot.source.cursor.Cursor,
+    context: MutableMapping[str, Any],
+    file: uproot.reading.ReadOnlyFile,
+    selffile: uproot.reading.CommonFileMethods,
+    parent: Any,
+    header: bool = True,
+) -> NDArrayAny:
     forth_obj = uproot._awkwardforth.get_forth_obj(context)
 
     if isinstance(model, numpy.dtype):
@@ -72,19 +89,20 @@ def _read_nested(
 
         if forth_obj is not None:
             key = uproot._awkwardforth.get_first_key_number(context)
+            dtype_name = uproot._awkwardforth.struct_to_dtype_name[cast(str, symbol)]
             forth_stash = uproot._awkwardforth.Node(
                 f"node{key}",
                 form_details={
                     "class": "NumpyArray",
-                    "primitive": uproot._awkwardforth.struct_to_dtype_name[symbol],
+                    "primitive": dtype_name,
                     "form_key": f"node{key}",
                 },
             )
 
-            forth_stash.header_code.append(
-                f"output node{key}-data {uproot._awkwardforth.struct_to_dtype_name[symbol]}\n"
+            forth_stash.header_code.append(f"output node{key}-data {dtype_name}\n")
+            forth_stash.pre_code.append(
+                f"stream #!{cast(str, symbol)}-> node{key}-data\n"
             )
-            forth_stash.pre_code.append(f"stream #!{symbol}-> node{key}-data\n")
 
             forth_obj.add_node(forth_stash)
 
@@ -96,6 +114,8 @@ def _read_nested(
         if forth_obj is not None:
             # These two attributes in ForthGenerator need to be the same each iteration, but are changed in .read()
             original_model = forth_obj.active_node
+        else:
+            original_model = cast(Any, None)
 
         for i in range(length):
             if forth_obj is not None:
@@ -124,17 +144,25 @@ def _read_nested(
         return values
 
 
-def _tostring(value):
+def _tostring(value: Any) -> str:
     if isinstance(value, str):
         return repr(str(value))
     else:
         return str(value)
 
 
-def _str_with_ellipsis(tostring, length, lbracket, rbracket, limit):
+def _str_with_ellipsis(
+    tostring: Callable[[int], str],
+    length: int,
+    lbracket: str,
+    rbracket: str,
+    limit: int,
+) -> str:
     leftlen = len(lbracket)
     rightlen = len(rbracket)
-    left, right, i, j, done = [], [], 0, length - 1, False
+    left: list[str] = []
+    right: list[str] = []
+    i, j, done = 0, length - 1, False
 
     while True:
         if i > j:
@@ -185,8 +213,11 @@ class AsContainer:
     of a :doc:`uproot.interpretation.objects.AsObjects`.
     """
 
+    if TYPE_CHECKING:
+        _header: bool
+
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         """
         String that uniquely specifies this container, to use as part of
         an array's cache key.
@@ -194,7 +225,7 @@ class AsContainer:
         raise AssertionError
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         """
         String that describes this container as a C++ type.
 
@@ -203,7 +234,9 @@ class AsContainer:
         """
         raise AssertionError
 
-    def awkward_form(self, file, context):
+    def awkward_form(
+        self, file: uproot.reading.ReadOnlyFile, context: MutableMapping[str, Any]
+    ) -> Any:
         """
         Args:
             file (:doc:`uproot.reading.CommonFileMethods`): The file associated
@@ -226,8 +259,13 @@ class AsContainer:
         raise AssertionError
 
     def strided_interpretation(
-        self, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        self,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[Any], ...] = (),
+        original: Any = None,
+    ) -> Any:
         """
         Args:
             file (:doc:`uproot.reading.ReadOnlyFile`): File to use to generate
@@ -248,20 +286,29 @@ class AsContainer:
         raise uproot.interpretation.objects.CannotBeStrided(self.typename)
 
     @property
-    def header(self):
+    def header(self) -> bool:
         """
         If True, assume this container has a header.
         """
         return self._header
 
     @header.setter
-    def header(self, value):
+    def header(self, value: bool) -> None:
         if value is True or value is False:
             self._header = value
         else:
             raise TypeError(f"{type(self).__name__}.header must be True or False")
 
-    def read(self, chunk, cursor, context, file, selffile, parent, header=True):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+        selffile: uproot.reading.CommonFileMethods,
+        parent: Any,
+        header: bool = True,
+    ) -> Any:
         """
         Args:
             chunk (:doc:`uproot.source.chunk.Chunk`): Buffer of contiguous data
@@ -283,10 +330,10 @@ class AsContainer:
         """
         raise AssertionError
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         raise AssertionError
 
-    def __ne__(self, other):
+    def __ne__(self, other: object) -> bool:
         return not self == other
 
 
@@ -305,14 +352,14 @@ class AsDynamic(AsContainer):
     known use: in ``TBranchObject`` branches.
     """
 
-    def __init__(self, model=None):
+    def __init__(self, model: Any = None) -> None:
         self._model = model
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash((AsDynamic, self._model))
 
     @property
-    def model(self):
+    def model(self) -> Any:
         """
         Optional description of the data, used in
         :ref:`uproot.containers.AsDynamic.awkward_form` but ignored in
@@ -320,7 +367,7 @@ class AsDynamic(AsContainer):
         """
         return self._model
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self._model is None:
             model = ""
         elif isinstance(self._model, type):
@@ -330,26 +377,37 @@ class AsDynamic(AsContainer):
         return f"AsDynamic({model})"
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         if self._model is None:
             return "AsDynamic(None)"
         else:
             return f"AsDynamic({_content_cache_key(self._model)})"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         if self._model is None:
             return "void*"
         else:
             return _content_typename(self._model)
 
-    def awkward_form(self, file, context):
+    def awkward_form(
+        self, file: uproot.reading.ReadOnlyFile, context: MutableMapping[str, Any]
+    ) -> Any:
         if self._model is None:
             raise uproot.interpretation.objects.CannotBeAwkward("dynamic type")
         else:
             return uproot._util.awkward_form(self._model, file, context)
 
-    def read(self, chunk, cursor, context, file, selffile, parent, header=True):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+        selffile: uproot.reading.CommonFileMethods,
+        parent: Any,
+        header: bool = True,
+    ) -> Any:
         # AwkwardForth testing K: test_0637's tests aren't expected to enter here
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
@@ -358,7 +416,7 @@ class AsDynamic(AsContainer):
         cls = file.class_named(classname)
         return cls.read(chunk, cursor, context, file, selffile, parent)
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return isinstance(other, AsDynamic) and self._model == other._model
 
 
@@ -375,27 +433,38 @@ class AsFIXME(AsContainer):
     :doc:`uproot.deserialization.DeserializationError` asking for a bug-report.
     """
 
-    def __init__(self, message):
+    def __init__(self, message: str) -> None:
         self.message = message
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash((AsFIXME, self.message))
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"AsFIXME({self.message!r})"
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         return f"AsFIXME({self.message!r})"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         return "unknown"
 
-    def awkward_form(self, file, context):
+    def awkward_form(
+        self, file: uproot.reading.ReadOnlyFile, context: MutableMapping[str, Any]
+    ) -> Any:
         raise uproot.interpretation.objects.CannotBeAwkward(self.message)
 
-    def read(self, chunk, cursor, context, file, selffile, parent, header=True):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+        selffile: uproot.reading.CommonFileMethods,
+        parent: Any,
+        header: bool = True,
+    ) -> Any:
         raise uproot.deserialization.DeserializationError(
             self.message + "; please file a bug report!",
             chunk,
@@ -404,7 +473,7 @@ class AsFIXME(AsContainer):
             file.file_path,
         )
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, AsFIXME):
             return self.message == other.message
         else:
@@ -437,7 +506,12 @@ class AsString(AsContainer):
     :doc:`uproot.interpretation.strings.AsStrings`.)
     """
 
-    def __init__(self, header, length_bytes="1-5", typename=None):
+    def __init__(
+        self,
+        header: bool,
+        length_bytes: str = "1-5",
+        typename: str | None = None,
+    ) -> None:
         self.header = header
         if length_bytes in ("1-5", "4"):
             self._length_bytes = length_bytes
@@ -446,7 +520,7 @@ class AsString(AsContainer):
         self._typename = typename
 
     @property
-    def length_bytes(self):
+    def length_bytes(self) -> str:
         """
         Method used to determine the length of a string: "1-5" means one byte
         if the length is less than 256, otherwise the true length is in the
@@ -454,36 +528,50 @@ class AsString(AsContainer):
         """
         return self._length_bytes
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash((AsString, self._header, self._length_bytes))
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         args = [repr(self._header)]
         if self._length_bytes != "1-5":
             args.append(f"length_bytes={self._length_bytes!r}")
         return "AsString({})".format(", ".join(args))
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         return f"AsString({self._header},{self._length_bytes!r})"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         if self._typename is None:
             return "std::string"
         else:
             return self._typename
 
-    def awkward_form(self, file, context):
+    def awkward_form(
+        self, file: uproot.reading.ReadOnlyFile, context: MutableMapping[str, Any]
+    ) -> Any:
         return awkward.forms.ListOffsetForm(
             context["index_format"],
             awkward.forms.NumpyForm("uint8", parameters={"__array__": "char"}),
             parameters={"__array__": "string"},
         )
 
-    def read(self, chunk, cursor, context, file, selffile, parent, header=True):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+        selffile: uproot.reading.CommonFileMethods,
+        parent: Any,
+        header: bool = True,
+    ) -> str:
         # AwkwardForth testing L: test_0637's 00,03,25,27,30,33,35,36,38,39,45,47,51,56,57,58,60,61,63,65,68,70,71,72,73,74,75,78,79
         forth_obj = uproot._awkwardforth.get_forth_obj(context)
+        forth_stash: Any = None
+        offsets_num = 0
+        data_num = 0
         if forth_obj:
             context = uproot._awkwardforth.add_to_path(
                 forth_obj, context, uproot._awkwardforth.SpecialPathItem("string")
@@ -509,6 +597,8 @@ class AsString(AsContainer):
                 },
             )
 
+        start_cursor: Any = None
+        num_bytes: int | None = None
         if self._header and header:
             start_cursor = cursor.copy()
             (
@@ -557,7 +647,7 @@ class AsString(AsContainer):
 
         return out
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, AsString)
             and self.header == other.header
@@ -581,11 +671,11 @@ class AsPointer(AsContainer):
     :doc:`uproot.deserialization.read_object_any`.
     """
 
-    def __init__(self, pointee=None):
+    def __init__(self, pointee: Any = None) -> None:
         self._pointee = pointee
 
     @property
-    def pointee(self):
+    def pointee(self) -> Any:
         """
         Optional description of the data, used in
         :ref:`uproot.containers.AsPointer.awkward_form` but ignored in
@@ -593,10 +683,10 @@ class AsPointer(AsContainer):
         """
         return self._pointee
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash((AsPointer, self._pointee))
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self._pointee is None:
             pointee = ""
         elif isinstance(self._pointee, type):
@@ -606,32 +696,43 @@ class AsPointer(AsContainer):
         return f"AsPointer({pointee})"
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         if self._pointee is None:
             return "AsPointer(None)"
         else:
             return f"AsPointer({_content_cache_key(self._pointee)})"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         if self._pointee is None:
             return "void*"
         else:
             return _content_typename(self._pointee) + "*"
 
-    def awkward_form(self, file, context):
+    def awkward_form(
+        self, file: uproot.reading.ReadOnlyFile, context: MutableMapping[str, Any]
+    ) -> Any:
         raise uproot.interpretation.objects.CannotBeAwkward("arbitrary pointer")
 
-    def read(self, chunk, cursor, context, file, selffile, parent, header=True):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+        selffile: uproot.reading.CommonFileMethods,
+        parent: Any,
+        header: bool = True,
+    ) -> Any:
         # AwkwardForth testing M: test_0637's 29,45,46,49,50 (Awkward Form discovered at read-time)
 
         return uproot.deserialization.read_object_any(
             chunk, cursor, context, file, selffile, parent
         )
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, AsPointer):
-            return self._pointee == other._pointee
+            return bool(self._pointee == other._pointee)
         else:
             return False
 
@@ -650,7 +751,13 @@ class AsArray(AsContainer):
     ``std::vector``).
     """
 
-    def __init__(self, header, speedbump, values, inner_shape=()):
+    def __init__(
+        self,
+        header: bool,
+        speedbump: bool,
+        values: Any,
+        inner_shape: tuple[int, ...] = (),
+    ) -> None:
         self._header = header
         self._speedbump = speedbump
         self._values = values
@@ -658,20 +765,20 @@ class AsArray(AsContainer):
         if isinstance(values, numpy.dtype) and inner_shape:
             raise RuntimeError("Logic error: the dtype should have contained the shape")
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash(
             (AsArray, self._header, self._speedbump, self._values, self._inner_shape)
         )
 
     @property
-    def speedbump(self):
+    def speedbump(self) -> bool:
         """
         If True, one byte must be skipped before reading the data.
         """
         return self._speedbump
 
     @property
-    def values(self):
+    def values(self) -> Any:
         """
         Data type for data nested in the array. May be a
         :doc:`uproot.model.Model`, :doc:`uproot.containers.Container`, or
@@ -680,13 +787,13 @@ class AsArray(AsContainer):
         return self._values
 
     @property
-    def inner_shape(self):
+    def inner_shape(self) -> tuple[int, ...]:
         """
         The shape of possible extra dimensions in this array
         """
         return self._inner_shape
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if isinstance(self._values, type):
             values = self._values.__name__
         else:
@@ -694,23 +801,36 @@ class AsArray(AsContainer):
         return f"AsArray({self.header}, {self.speedbump}, {values}, {self.inner_shape})"
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         return f"AsArray({self.header},{self.speedbump},{_content_cache_key(self._values)},{self.inner_shape})"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         shape = "".join(f"[{d}]" for d in self.inner_shape)
         return _content_typename(self._values) + "[]" + shape
 
-    def awkward_form(self, file, context):
+    def awkward_form(
+        self, file: uproot.reading.ReadOnlyFile, context: MutableMapping[str, Any]
+    ) -> Any:
         values_form = uproot._util.awkward_form(self._values, file, context)
         for dim in reversed(self.inner_shape):
             values_form = awkward.forms.RegularForm(values_form, dim)
         return awkward.forms.ListOffsetForm(context["index_format"], values_form)
 
-    def read(self, chunk, cursor, context, file, selffile, parent, header=True):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+        selffile: uproot.reading.CommonFileMethods,
+        parent: Any,
+        header: bool = True,
+    ) -> NDArrayAny:
         # AwkwardForth testing N: test_0637's 01,02,23,24,25,26,27,28,30,51,52
         forth_obj = uproot._awkwardforth.get_forth_obj(context)
+        forth_stash: Any = None
+        offsets_num = 0
 
         if forth_obj is not None:
             context = uproot._awkwardforth.add_to_path(
@@ -719,6 +839,7 @@ class AsArray(AsContainer):
 
             offsets_num = uproot._awkwardforth.get_first_key_number(context)
 
+            temp_form: dict[str, Any]
             if len(self.inner_shape) > 0:
                 temp_form = {
                     "class": "ListOffsetArray",
@@ -821,7 +942,9 @@ in file {selffile.file_path}"""
                     if forth_obj is not None:
                         forth_obj.pop_active_node()
 
-                if self._header and header:  # pragma: no branch  (same as outer if)
+                if (
+                    cast(bool, self._header) and header
+                ):  # pragma: no branch  (same as outer if)
                     uproot.deserialization.numbytes_check(
                         chunk,
                         start_cursor,
@@ -889,7 +1012,7 @@ in file {selffile.file_path}"""
 
                 return uproot._util.objectarray1d(out).reshape(-1, *self.inner_shape)
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if not (
             isinstance(other, AsArray)
             and self._header == other._header
@@ -900,7 +1023,7 @@ in file {selffile.file_path}"""
 
         # a numpy.dtype compares equal to anything that numpy.dtype accepts,
         # such as a Model class (dtype("O")), so only compare like with like
-        return (
+        return bool(
             isinstance(self._values, numpy.dtype)
             == isinstance(other._values, numpy.dtype)
             and self._values == other._values
@@ -920,8 +1043,15 @@ class AsVectorLike(AsContainer):
     consolidate implementations.
     """
 
-    def __init__(self, header, values):
+    if TYPE_CHECKING:
+        _specialpathitem_name: str
+
+        @property
+        def _container_type(self) -> type[Container]: ...
+
+    def __init__(self, header: bool, values: Any) -> None:
         self.header = header
+        self._items: Any
         if isinstance(self, uproot.containers.AsBitSet):
             self._items = numpy.dtype(numpy.bool_)
         elif isinstance(values, AsContainer):
@@ -933,10 +1063,10 @@ class AsVectorLike(AsContainer):
         else:
             self._items = numpy.dtype(values)
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash((type(self), self._header, self._items))
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if isinstance(self._items, type):
             values = self._items.__name__
         else:
@@ -944,26 +1074,39 @@ class AsVectorLike(AsContainer):
         return f"{type(self).__name__}({self._header}, {values})"
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         return (
             f"{type(self).__name__}({self._header},{_content_cache_key(self._items)})"
         )
 
-    _form_parameters = {}
+    _form_parameters: dict[str, Any] = {}
 
-    def awkward_form(self, file, context):
+    def awkward_form(
+        self, file: uproot.reading.ReadOnlyFile, context: MutableMapping[str, Any]
+    ) -> Any:
         return awkward.forms.ListOffsetForm(
             context["index_format"],
             uproot._util.awkward_form(self._items, file, context),
             parameters=self._form_parameters,
         )
 
-    def read(self, chunk, cursor, context, file, selffile, parent, header=True):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+        selffile: uproot.reading.CommonFileMethods,
+        parent: Any,
+        header: bool = True,
+    ) -> Container:
         # AwkwardForth testing P: test_0637's 00,03,04,06,07,08,09,10,11,12,13,14,15,16,17,23,24,26,27,28,31,33,36,38,41,42,43,44,45,46,49,50,55,56,57,58,59,60,61,62,63,67,68,72,73,76,77,80
         # AwkwardForth testing Q: test_0637's 62,63,64,65,69,70,74,75,77
         # AwkwardForth testing O: test_0637's (none for RVec)
 
         forth_obj = uproot._awkwardforth.get_forth_obj(context)
+        forth_stash: Any = None
+        key = 0
 
         if forth_obj is not None:
             context = uproot._awkwardforth.add_to_path(
@@ -985,6 +1128,8 @@ class AsVectorLike(AsContainer):
                 },
             )
 
+        start_cursor: Any = None
+        num_bytes: int | None = None
         if self._header and header:
             start_cursor = cursor.copy()
             (
@@ -1080,7 +1225,7 @@ class AsVectorLike(AsContainer):
             if forth_obj is not None:
                 forth_obj.pop_active_node()
 
-        out = self._container_type(values)
+        out = cast(Any, self._container_type)(values)
 
         if self._header and header:
             uproot.deserialization.numbytes_check(
@@ -1093,9 +1238,9 @@ class AsVectorLike(AsContainer):
                 file.file_path,
             )
 
-        return out
+        return cast(Container, out)
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if not isinstance(other, type(self)):
             return False
 
@@ -1105,11 +1250,11 @@ class AsVectorLike(AsContainer):
         if isinstance(self._items, numpy.dtype) and isinstance(
             other._items, numpy.dtype
         ):
-            return self._items == other._items
+            return bool(self._items == other._items)
         elif not isinstance(self._items, numpy.dtype) and not isinstance(
             other._items, numpy.dtype
         ):
-            return self._items == other._items
+            return bool(self._items == other._items)
         else:
             return False
 
@@ -1127,18 +1272,18 @@ class AsRVec(AsVectorLike):
     _specialpathitem_name = "RVec"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         return f"RVec<{_content_typename(self.values)}>"
 
     @property
-    def values(self):
+    def values(self) -> Any:
         """
         Data type for data nested in the container.
         """
         return self._items
 
     @property
-    def _container_type(self):
+    def _container_type(self) -> type[Container]:
         return ROOTRVec
 
 
@@ -1155,18 +1300,18 @@ class AsVector(AsVectorLike):
     _specialpathitem_name = "vector"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         return f"std::vector<{_content_typename(self.values)}>"
 
     @property
-    def values(self):
+    def values(self) -> Any:
         """
         Data type for data nested in the container.
         """
         return self._items
 
     @property
-    def _container_type(self):
+    def _container_type(self) -> type[Container]:
         return STLVector
 
 
@@ -1182,18 +1327,18 @@ class AsList(AsVectorLike):
     _specialpathitem_name = "list"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         return f"std::list<{_content_typename(self.values)}>"
 
     @property
-    def values(self):
+    def values(self) -> Any:
         """
         Data type for data nested in the container.
         """
         return self._items
 
     @property
-    def _container_type(self):
+    def _container_type(self) -> type[Container]:
         return STLList
 
 
@@ -1209,27 +1354,27 @@ class AsBitSet(AsVectorLike):
 
     _specialpathitem_name = "bitset"
 
-    def __init__(self, header, keys):
+    def __init__(self, header: bool, keys: Any) -> None:
         super().__init__(header, keys)
         # ``std::bitset<N>`` is parameterized by its number of bits, which the
         # shared base class discards (it stores a bool dtype for the items).
         self._num_bits = keys if isinstance(keys, int) else None
 
     @property
-    def num_bits(self):
+    def num_bits(self) -> int | None:
         """
         The number of bits in the ``std::bitset``, or None if unknown.
         """
         return self._num_bits
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         if self._num_bits is not None:
             return f"std::bitset<{self._num_bits}>"
         return f"std::bitset<{_content_typename(self.keys)}>"
 
     @property
-    def keys(self):
+    def keys(self) -> Any:
         """
         Data type for data nested in the container.
         """
@@ -1238,7 +1383,7 @@ class AsBitSet(AsVectorLike):
     _form_parameters = {"__array__": "bitset"}
 
     @property
-    def _container_type(self):
+    def _container_type(self) -> type[Container]:
         return STLBitSet
 
 
@@ -1252,17 +1397,17 @@ class AsSet(AsVectorLike):
     A :doc:`uproot.containers.AsContainer` for ``std::set``.
     """
 
-    def __init__(self, header, keys):
+    def __init__(self, header: bool, keys: Any) -> None:
         super().__init__(header, keys)
 
     _specialpathitem_name = "set"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         return f"std::set<{_content_typename(self.keys)}>"
 
     @property
-    def keys(self):
+    def keys(self) -> Any:
         """
         Data type for data nested in the container.
         """
@@ -1271,11 +1416,11 @@ class AsSet(AsVectorLike):
     _form_parameters = {"__array__": "set"}
 
     @property
-    def _container_type(self):
+    def _container_type(self) -> type[Container]:
         return STLSet
 
 
-def _has_nested_header(obj):
+def _has_nested_header(obj: Any) -> bool:
     if isinstance(obj, AsContainer):
         return obj.header
     else:
@@ -1294,8 +1439,10 @@ class AsMap(AsContainer):
     A :doc:`uproot.containers.AsContainer` for ``std::map``.
     """
 
-    def __init__(self, header, keys, values):
+    def __init__(self, header: bool, keys: Any, values: Any) -> None:
         self.header = header
+        self._keys: Any
+        self._values: Any
 
         if isinstance(keys, AsContainer):
             self._keys = keys
@@ -1315,24 +1462,24 @@ class AsMap(AsContainer):
         else:
             self._values = numpy.dtype(values)
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash((AsMap, self._header, self._keys, self._values))
 
     @property
-    def keys(self):
+    def keys(self) -> Any:
         """
         Data type for the map's keys.
         """
         return self._keys
 
     @property
-    def values(self):
+    def values(self) -> Any:
         """
         Data type for the map's values.
         """
         return self._values
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         keys = self._keys.__name__ if isinstance(self._keys, type) else repr(self._keys)
         if isinstance(self._values, type):
             values = self._values.__name__
@@ -1341,14 +1488,16 @@ class AsMap(AsContainer):
         return f"AsMap({self._header}, {keys}, {values})"
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         return f"AsMap({self._header},{_content_cache_key(self._keys)},{_content_cache_key(self._values)})"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         return f"std::map<{_content_typename(self._keys)}, {_content_typename(self._values)}>"
 
-    def awkward_form(self, file, context):
+    def awkward_form(
+        self, file: uproot.reading.ReadOnlyFile, context: MutableMapping[str, Any]
+    ) -> Any:
         return awkward.forms.ListOffsetForm(
             context["index_format"],
             awkward.forms.RecordForm(
@@ -1361,9 +1510,20 @@ class AsMap(AsContainer):
             ),
         )
 
-    def read(self, chunk, cursor, context, file, selffile, parent, header=True):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+        selffile: uproot.reading.CommonFileMethods,
+        parent: Any,
+        header: bool = True,
+    ) -> STLMap:
         # AwkwardForth testing R: test_0637's 00,33,35,39,47,48,66,67,68,69,70,71,72,73,74,75,76,77,78,79
         forth_obj = uproot._awkwardforth.get_forth_obj(context)
+        forth_stash: Any = None
+        key = 0
         if forth_obj is not None:
             context = uproot._awkwardforth.add_to_path(
                 forth_obj, context, uproot._awkwardforth.SpecialPathItem("map")
@@ -1384,6 +1544,8 @@ class AsMap(AsContainer):
                 },
             )
 
+        start_cursor: Any = None
+        num_bytes: int | None = None
         if self._header and header:
             start_cursor = cursor.copy()
             (
@@ -1492,13 +1654,13 @@ class AsMap(AsContainer):
             length = cursor.field(chunk, _stl_container_size, context)
             # start from empty arrays of the right dtype, so that an empty map
             # has the same dtypes as the others
-            keys = [_empty_like_nested(self._keys)]
-            values = [_empty_like_nested(self._values)]
+            keys_list = [_empty_like_nested(self._keys)]
+            values_list = [_empty_like_nested(self._values)]
             # objectwise, strings are written without a header
             keys_header = not isinstance(self._keys, AsString)
             values_header = not isinstance(self._values, AsString)
             for _ in range(length):
-                keys.append(
+                keys_list.append(
                     _read_nested(
                         self._keys,
                         1,
@@ -1511,7 +1673,7 @@ class AsMap(AsContainer):
                         header=keys_header,
                     )
                 )
-                values.append(
+                values_list.append(
                     _read_nested(
                         self._values,
                         1,
@@ -1524,7 +1686,7 @@ class AsMap(AsContainer):
                         header=values_header,
                     )
                 )
-            out = STLMap(numpy.concatenate(keys), numpy.concatenate(values))
+            out = STLMap(numpy.concatenate(keys_list), numpy.concatenate(values_list))
             if self._header and header:
                 uproot.deserialization.numbytes_check(
                     chunk,
@@ -1537,7 +1699,7 @@ class AsMap(AsContainer):
                 )
             return out
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if not isinstance(other, AsMap):
             return False
 
@@ -1558,11 +1720,11 @@ class AsMap(AsContainer):
         if isinstance(self.values, numpy.dtype) and isinstance(
             other.values, numpy.dtype
         ):
-            return self.values == other.values
+            return bool(self.values == other.values)
         elif not isinstance(self.values, numpy.dtype) and not isinstance(
             other.values, numpy.dtype
         ):
-            return self.values == other.values
+            return bool(self.values == other.values)
         else:
             return False
 
@@ -1572,10 +1734,10 @@ class Container:
     Abstract class for Python representations of C++ STL collections.
     """
 
-    def __ne__(self, other):
+    def __ne__(self, other: object) -> bool:
         return not self == other
 
-    def tolist(self):
+    def tolist(self) -> Any:
         """
         Convert the data this collection contains into nested lists, sets,
         and dicts.
@@ -1583,7 +1745,7 @@ class Container:
         raise AssertionError
 
 
-class ROOTRVec(Container, Sequence):
+class ROOTRVec(Container, Sequence[Any]):
     """
     Args:
         values (``numpy.ndarray`` or iterable): Contents of the ``ROOT::VecOps::RVec``.
@@ -1591,7 +1753,7 @@ class ROOTRVec(Container, Sequence):
     Representation of a C++ ``ROOT::VecOps::RVec`` as a Python ``Sequence``.
     """
 
-    def __init__(self, values):
+    def __init__(self, values: Any) -> None:
         if isinstance(values, types.GeneratorType):
             values = numpy.asarray(list(values))
         elif isinstance(values, AbstractSet):
@@ -1601,48 +1763,48 @@ class ROOTRVec(Container, Sequence):
 
         self._values = values
 
-    def __str__(self, limit=85):
-        def tostring(i):
+    def __str__(self, limit: int = 85) -> str:
+        def tostring(i: int) -> str:
             return _tostring(self._values[i])
 
         return _str_with_ellipsis(tostring, len(self), "[", "]", limit)
 
-    def __repr__(self, limit=85):
-        return f"<ROOTRVec {self.__str__(limit=limit - 30)} at 0x{id(self):012x}>"
+    def __repr__(self, limit: int = 85) -> str:
+        return f"<ROOTRVec {cast(Any, self).__str__(limit=limit - 30)} at 0x{id(self):012x}>"
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: Any) -> Any:
         return self._values[where]
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._values)
 
-    def __contains__(self, what):
+    def __contains__(self, what: object) -> bool:
         return what in self._values
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Any]:
         return iter(self._values)
 
-    def __reversed__(self):
+    def __reversed__(self) -> ROOTRVec:  # type: ignore[override]
         return ROOTRVec(self._values[::-1])
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, ROOTRVec):
-            return self._values == other._values
+            return cast(bool, self._values == other._values)
         elif isinstance(other, Sequence):
-            return self._values == other
+            return cast(bool, self._values == other)
         else:
             return False
 
-    def __array__(self, *args, **kwargs):
+    def __array__(self, *args: Any, **kwargs: Any) -> NDArrayAny:
         return numpy.asarray(self._values, *args, **kwargs)
 
-    def tolist(self):
+    def tolist(self) -> list[Any]:
         return [
             x.tolist() if isinstance(x, (Container, numpy.ndarray)) else x for x in self
         ]
 
 
-class STLList(Container, Sequence):
+class STLList(Container, Sequence[Any]):
     """
     Args:
         values (``numpy.ndarray`` or iterable): Contents of the ``std::list``.
@@ -1650,7 +1812,7 @@ class STLList(Container, Sequence):
     Representation of a C++ ``std::list`` as a Python ``Sequence``.
     """
 
-    def __init__(self, values):
+    def __init__(self, values: Any) -> None:
         if isinstance(values, types.GeneratorType):
             values = numpy.asarray(list(values))
         elif isinstance(values, AbstractSet):
@@ -1660,45 +1822,45 @@ class STLList(Container, Sequence):
 
         self._values = values
 
-    def __str__(self, limit=85):
-        def tostring(i):
+    def __str__(self, limit: int = 85) -> str:
+        def tostring(i: int) -> str:
             return _tostring(self._values[i])
 
         return _str_with_ellipsis(tostring, len(self), "[", "]", limit)
 
-    def __repr__(self, limit=85):
-        return f"<STLList {self.__str__(limit=limit - 30)} at 0x{id(self):012x}>"
+    def __repr__(self, limit: int = 85) -> str:
+        return f"<STLList {cast(Any, self).__str__(limit=limit - 30)} at 0x{id(self):012x}>"
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: Any) -> Any:
         return self._values[where]
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._values)
 
-    def __contains__(self, what):
+    def __contains__(self, what: object) -> bool:
         return what in self._values
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Any]:
         return iter(self._values)
 
-    def __reversed__(self):
+    def __reversed__(self) -> STLList:  # type: ignore[override]
         return STLList(self._values[::-1])
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, STLList):
-            return self._values == other._values
+            return cast(bool, self._values == other._values)
         elif isinstance(other, Sequence):
-            return self._values == other
+            return cast(bool, self._values == other)
         else:
             return False
 
-    def tolist(self):
+    def tolist(self) -> list[Any]:
         return [
             x.tolist() if isinstance(x, (Container, numpy.ndarray)) else x for x in self
         ]
 
 
-class STLVector(Container, Sequence):
+class STLVector(Container, Sequence[Any]):
     """
     Args:
         values (``numpy.ndarray`` or iterable): Contents of the ``std::vector``.
@@ -1706,7 +1868,7 @@ class STLVector(Container, Sequence):
     Representation of a C++ ``std::vector`` as a Python ``Sequence``.
     """
 
-    def __init__(self, values):
+    def __init__(self, values: Any) -> None:
         if isinstance(values, types.GeneratorType):
             values = numpy.asarray(list(values))
         elif isinstance(values, AbstractSet):
@@ -1716,48 +1878,48 @@ class STLVector(Container, Sequence):
 
         self._values = values
 
-    def __str__(self, limit=85):
-        def tostring(i):
+    def __str__(self, limit: int = 85) -> str:
+        def tostring(i: int) -> str:
             return _tostring(self._values[i])
 
         return _str_with_ellipsis(tostring, len(self), "[", "]", limit)
 
-    def __repr__(self, limit=85):
-        return f"<STLVector {self.__str__(limit=limit - 30)} at 0x{id(self):012x}>"
+    def __repr__(self, limit: int = 85) -> str:
+        return f"<STLVector {cast(Any, self).__str__(limit=limit - 30)} at 0x{id(self):012x}>"
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: Any) -> Any:
         return self._values[where]
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._values)
 
-    def __contains__(self, what):
+    def __contains__(self, what: object) -> bool:
         return what in self._values
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Any]:
         return iter(self._values)
 
-    def __reversed__(self):
+    def __reversed__(self) -> STLVector:  # type: ignore[override]
         return STLVector(self._values[::-1])
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, STLVector):
-            return self._values == other._values
+            return cast(bool, self._values == other._values)
         elif isinstance(other, Sequence):
-            return self._values == other
+            return cast(bool, self._values == other)
         else:
             return False
 
-    def __array__(self, *args, **kwargs):
+    def __array__(self, *args: Any, **kwargs: Any) -> NDArrayAny:
         return numpy.asarray(self._values, *args, **kwargs)
 
-    def tolist(self):
+    def tolist(self) -> list[Any]:
         return [
             x.tolist() if isinstance(x, (Container, numpy.ndarray)) else x for x in self
         ]
 
 
-class STLBitSet(Container, Sequence):
+class STLBitSet(Container, Sequence[Any]):
     """
     Args:
         values (``numpy.ndarray`` or iterable): Contents of the ``std::vector``.
@@ -1765,42 +1927,42 @@ class STLBitSet(Container, Sequence):
     Representation of a C++ ``std::bitset`` as a Python ``Sequence``.
     """
 
-    def __init__(self, numbytes):
+    def __init__(self, numbytes: Any) -> None:
         self._numbytes = numpy.asarray(numbytes)
 
-    def __str__(self, limit=85):
-        def tostring(i):
+    def __str__(self, limit: int = 85) -> str:
+        def tostring(i: int) -> str:
             return _tostring(self._numbytes[i])
 
         return _str_with_ellipsis(tostring, len(self), "[", "]", limit)
 
-    def __repr__(self, limit=85):
-        return f"<STLBitSet {self.__str__(limit=limit - 30)} at 0x{id(self):012x}>"
+    def __repr__(self, limit: int = 85) -> str:
+        return f"<STLBitSet {cast(Any, self).__str__(limit=limit - 30)} at 0x{id(self):012x}>"
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: Any) -> Any:
         return self._numbytes[where]
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._numbytes)
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Any]:
         return iter(self._numbytes)
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, STLBitSet):
-            return self._numbytes == other._numbytes
+            return cast(bool, self._numbytes == other._numbytes)
         elif isinstance(other, Sequence):
-            return self._numbytes == other
+            return cast(bool, self._numbytes == other)
         else:
             return False
 
-    def tolist(self):
+    def tolist(self) -> list[Any]:
         return [
             x.tolist() if isinstance(x, (Container, numpy.ndarray)) else x for x in self
         ]
 
 
-class STLSet(Container, AbstractSet):
+class STLSet(Container, AbstractSet[Any]):
     """
     Args:
         keys (``numpy.ndarray`` or iterable): Contents of the ``std::set``.
@@ -1808,7 +1970,7 @@ class STLSet(Container, AbstractSet):
     Representation of a C++ ``std::set`` as a Python ``Set``.
     """
 
-    def __init__(self, keys):
+    def __init__(self, keys: Any) -> None:
         if isinstance(keys, types.GeneratorType):
             keys = numpy.asarray(list(keys))
         elif isinstance(keys, AbstractSet):
@@ -1818,32 +1980,36 @@ class STLSet(Container, AbstractSet):
 
         self._keys = numpy.sort(keys)
 
-    def __str__(self, limit=85):
-        def tostring(i):
+    def __str__(self, limit: int = 85) -> str:
+        def tostring(i: int) -> str:
             return _tostring(self._keys[i])
 
         return _str_with_ellipsis(tostring, len(self), "{", "}", limit)
 
-    def __repr__(self, limit=85):
-        return f"<STLSet {self.__str__(limit=limit - 30)} at 0x{id(self):012x}>"
+    def __repr__(self, limit: int = 85) -> str:
+        return (
+            f"<STLSet {cast(Any, self).__str__(limit=limit - 30)} at 0x{id(self):012x}>"
+        )
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._keys)
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Any]:
         return iter(self._keys)
 
-    def __contains__(self, where):
-        where = numpy.asarray(where)
-        index = numpy.searchsorted(self._keys.astype(where.dtype), where, side="left")
+    def __contains__(self, where: object) -> bool:
+        where_arr = numpy.asarray(where)
+        index = numpy.searchsorted(
+            self._keys.astype(where_arr.dtype), where_arr, side="left"
+        )
 
         if uproot._util.isint(index):
-            return bool(index < len(self._keys) and self._keys[index] == where)
+            return bool(index < len(self._keys) and self._keys[index] == where_arr)
 
         else:
             return False
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, AbstractSet):
             if not isinstance(other, STLSet):
                 other = STLSet(other)
@@ -1853,18 +2019,18 @@ class STLSet(Container, AbstractSet):
         if len(self._keys) != len(other._keys):
             return False
 
-        return numpy.all(self._keys == other._keys)
+        return bool(numpy.all(self._keys == other._keys))
 
-    def __array__(self, *args, **kwargs):
+    def __array__(self, *args: Any, **kwargs: Any) -> NDArrayAny:
         return numpy.asarray(self._keys, *args, **kwargs)
 
-    def tolist(self):
+    def tolist(self) -> set[Any]:
         return {
             x.tolist() if isinstance(x, (Container, numpy.ndarray)) else x for x in self
         }
 
 
-class STLMap(Container, Mapping):
+class STLMap(Container, Mapping[Any, Any]):
     """
     Args:
         keys (``numpy.ndarray`` or iterable): Keys of the ``std::map``.
@@ -1876,14 +2042,14 @@ class STLMap(Container, Mapping):
     """
 
     @classmethod
-    def from_mapping(cls, mapping):
+    def from_mapping(cls, mapping: Mapping[Any, Any]) -> STLMap:
         """
         Construct a :doc:`uproot.containers.STLMap` from a Python object with
         ``keys()`` and ``values()``.
         """
         return STLMap(mapping.keys(), mapping.values())
 
-    def __init__(self, keys, values):
+    def __init__(self, keys: Any, values: Any) -> None:
         if isinstance(keys, KeysView):
             keys = numpy.asarray(list(keys))
         elif isinstance(keys, types.GeneratorType):
@@ -1909,34 +2075,36 @@ class STLMap(Container, Mapping):
         except Exception:
             self._values = numpy.asarray(values)[index]
 
-    def __str__(self, limit=85):
-        def tostring(i):
+    def __str__(self, limit: int = 85) -> str:
+        def tostring(i: int) -> str:
             return _tostring(self._keys[i]) + ": " + _tostring(self._values[i])
 
         return _str_with_ellipsis(tostring, len(self), "{", "}", limit)
 
-    def __repr__(self, limit=85):
-        return f"<STLMap {self.__str__(limit=limit - 30)} at 0x{id(self):012x}>"
+    def __repr__(self, limit: int = 85) -> str:
+        return (
+            f"<STLMap {cast(Any, self).__str__(limit=limit - 30)} at 0x{id(self):012x}>"
+        )
 
-    def keys(self):
+    def keys(self) -> Any:
         """
         Keys of the ``std::map`` as a ``numpy.ndarray``.
         """
         return self._keys
 
-    def values(self):
+    def values(self) -> Any:
         """
         Values of the ``std::map`` as a ``numpy.ndarray``.
         """
         return self._values
 
-    def items(self):
+    def items(self) -> Any:
         """
         Key, value pairs of the ``std::map`` as a ``numpy.ndarray``.
         """
         return numpy.transpose(numpy.vstack([self._keys, self._values]))
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: Any) -> Any:
         where = numpy.asarray(where)
         index = numpy.searchsorted(self._keys.astype(where.dtype), where, side="left")
 
@@ -1955,7 +2123,7 @@ class STLMap(Container, Mapping):
             mask = self._keys[index] != where
             return numpy.ma.MaskedArray(self._values[index], mask)
 
-    def get(self, where, default=None):
+    def get(self, where: Any, default: Any = None) -> Any:
         """
         Get with a default, like dict.get.
         """
@@ -1978,23 +2146,25 @@ class STLMap(Container, Mapping):
             defaults = numpy.array([default])[numpy.zeros(len(index), numpy.int32)]
             return numpy.where(matches, values, defaults)
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._keys)
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Any]:
         return iter(self._keys)
 
-    def __contains__(self, where):
-        where = numpy.asarray(where)
-        index = numpy.searchsorted(self._keys.astype(where.dtype), where, side="left")
+    def __contains__(self, where: object) -> bool:
+        where_arr = numpy.asarray(where)
+        index = numpy.searchsorted(
+            self._keys.astype(where_arr.dtype), where_arr, side="left"
+        )
 
         if uproot._util.isint(index):
-            return bool(index < len(self._keys) and self._keys[index] == where)
+            return bool(index < len(self._keys) and self._keys[index] == where_arr)
 
         else:
             return False
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, Mapping):
             if not isinstance(other, STLMap):
                 other = STLMap(other.keys(), other.values())
@@ -2006,9 +2176,9 @@ class STLMap(Container, Mapping):
 
         keys_same = self._keys == other._keys
         values_same = self._values == other._values
-        return numpy.logical_and(keys_same, values_same).all()
+        return bool(numpy.logical_and(keys_same, values_same).all())
 
-    def tolist(self):
+    def tolist(self) -> dict[Any, Any]:
         out = {}
         for i in range(len(self)):
             x = self._values[i]

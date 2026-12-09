@@ -186,11 +186,8 @@ module = [
 ignore_errors = true
 module = [
   "uproot",
-  "uproot._awkwardforth",
   "uproot._dask",
   "uproot._graphed",
-  "uproot.containers",
-  "uproot.interpretation.*",
   "uproot.models.*",
   "uproot.writing.*"
 ]

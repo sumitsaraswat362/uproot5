@@ -10,6 +10,10 @@ implementation used in ATLAS (D)AODs.
 
 from __future__ import annotations
 
+__lazy_modules__ = {"typing"}
+
+from typing import Any
+
 import uproot
 from uproot.interpretation.known_forth.atlas import VectorVectorElementLink
 
@@ -25,7 +29,7 @@ KNOWN_FORTH_DICT = {
 }
 
 
-def known_forth_of(model):
+def known_forth_of(model: Any) -> VectorVectorElementLink | None:
     """
     Args:
         model: The :doc:`uproot.model.Model` to look up known forth for
@@ -42,6 +46,6 @@ def known_forth_of(model):
             typename = uproot.model.classname_decode(model.__name__)[0]
 
     if typename not in KNOWN_FORTH_DICT:
-        return
+        return None
 
     return KNOWN_FORTH_DICT[typename](typename)

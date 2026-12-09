@@ -3273,7 +3273,7 @@ class TBranch(HasBranches):
         :doc:`uproot.interpretation.identify.UnknownInterpretation`, the
         typename is ``"unknown"``.
         """
-        return cast(str, self.interpretation.typename)
+        return self.interpretation.typename
 
     @property
     def num_entries(self) -> int:
@@ -4142,7 +4142,7 @@ def _regularize_branchname(
                 hasbranches,
                 subname,
                 branch[subname],
-                subinterp,
+                cast("uproot.interpretation.Interpretation", subinterp),
                 get_from_cache,
                 arrays,
                 expression_context,
@@ -4594,7 +4594,7 @@ def _ranges_or_baskets_to_arrays(
     for cache_key, interpretation in branchid_interpretation.items():
         if branchid_num_baskets[cache_key] == 0 and cache_key not in arrays:
             arrays[cache_key] = interpretation.final_array(
-                {}, 0, 0, [0], library, None, interp_options
+                {}, 0, 0, [0], library, cast(Any, None), interp_options
             )
 
         # check for CannotBeAwkward errors on the main thread before reading any data

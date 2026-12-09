@@ -13,13 +13,25 @@ from __future__ import annotations
 
 __lazy_modules__ = {"awkward", "numpy"}
 
+from typing import TYPE_CHECKING, Any
+
 import awkward
 import numpy
 
 import uproot
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator, MutableMapping
 
-def fast_divide(array, divisor):
+    import uproot.behaviors.TBranch
+    import uproot.interpretation.library
+    import uproot.interpretation.numerical
+    import uproot.models.TBasket
+    import uproot.reading
+    from uproot._typing import NDArrayAny
+
+
+def fast_divide(array: NDArrayAny, divisor: int) -> NDArrayAny:
     """
     Vectorized division function for a scalar divisor that is often a power of
     2. Usually bit-shifts, rather than dividing.
@@ -55,7 +67,13 @@ class AsJagged(uproot.interpretation.Interpretation):
     of :doc:`uproot.interpretation.numerical.AsDtype`.
     """
 
-    def __init__(self, content, header_bytes=0, typename=None, original=None):
+    def __init__(
+        self,
+        content: uproot.interpretation.numerical.Numerical,
+        header_bytes: int = 0,
+        typename: str | None = None,
+        original: Any = None,
+    ) -> None:
         if not isinstance(content, uproot.interpretation.numerical.Numerical):
             raise TypeError("AsJagged content can only be Numerical")
         self._content = content
@@ -64,7 +82,7 @@ class AsJagged(uproot.interpretation.Interpretation):
         self._original = original
 
     @property
-    def content(self):
+    def content(self) -> uproot.interpretation.numerical.Numerical:
         """
         The :doc:`uproot.interpretation.numerical.AsDtype` or
         :doc:`uproot.interpretation.objects.AsStridedObjects` that interprets
@@ -73,14 +91,14 @@ class AsJagged(uproot.interpretation.Interpretation):
         return self._content
 
     @property
-    def header_bytes(self):
+    def header_bytes(self) -> int:
         """
         The number of bytes to skip at the beginning of each entry.
         """
         return self._header_bytes
 
     @property
-    def original(self):
+    def original(self) -> Any:
         """
         If not None, this was the original
         :ref:`uproot.interpretation.objects.AsObjects.model` from an
@@ -89,13 +107,13 @@ class AsJagged(uproot.interpretation.Interpretation):
         """
         return self._original
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self._header_bytes == 0:
             return f"AsJagged({self._content!r})"
         else:
             return f"AsJagged({self._content!r}, header_bytes={self._header_bytes})"
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, AsJagged)
             and self._content == other._content
@@ -103,18 +121,18 @@ class AsJagged(uproot.interpretation.Interpretation):
         )
 
     @property
-    def numpy_dtype(self):
+    def numpy_dtype(self) -> numpy.dtype[Any]:
         return numpy.dtype(object)
 
     def awkward_form(
         self,
-        file,
-        context=None,
-        index_format="i64",
-        header=False,
-        tobject_header=False,
-        breadcrumbs=(),
-    ):
+        file: uproot.reading.ReadOnlyFile,
+        context: MutableMapping[str, Any] | None = None,
+        index_format: str = "i64",
+        header: bool = False,
+        tobject_header: bool = False,
+        breadcrumbs: tuple[type[Any], ...] = (),
+    ) -> Any:
         context = self._make_context(
             context, index_format, header, tobject_header, breadcrumbs
         )
@@ -124,11 +142,11 @@ class AsJagged(uproot.interpretation.Interpretation):
         )
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         return f"{type(self).__name__}({self._content.cache_key},{self._header_bytes})"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         if self._typename is None:
             content = self._content.typename
             try:
@@ -141,15 +159,15 @@ class AsJagged(uproot.interpretation.Interpretation):
 
     def basket_array(
         self,
-        data,
-        byte_offsets,
-        basket,
-        branch,
-        context,
-        cursor_offset,
-        library,
-        options,
-    ):
+        data: NDArrayAny,
+        byte_offsets: NDArrayAny | None,
+        basket: uproot.models.TBasket.Model_TBasket,
+        branch: uproot.behaviors.TBranch.TBranch,
+        context: MutableMapping[str, Any],
+        cursor_offset: int,
+        library: uproot.interpretation.library.Library,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         self.hook_before_basket_array(
             data=data,
             byte_offsets=byte_offsets,
@@ -224,14 +242,14 @@ class AsJagged(uproot.interpretation.Interpretation):
 
     def final_array(
         self,
-        basket_arrays,
-        entry_start,
-        entry_stop,
-        entry_offsets,
-        library,
-        branch,
-        options,
-    ):
+        basket_arrays: dict[int, Any],
+        entry_start: int,
+        entry_stop: int,
+        entry_offsets: list[int],
+        library: uproot.interpretation.library.Library,
+        branch: uproot.behaviors.TBranch.TBranch,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         self.hook_before_final_array(
             basket_arrays=basket_arrays,
             entry_start=entry_start,
@@ -366,15 +384,15 @@ class JaggedArray:
     :doc:`uproot.interpretation.library.Library`.
     """
 
-    def __init__(self, offsets, content):
+    def __init__(self, offsets: NDArrayAny, content: Any) -> None:
         self._offsets = offsets
         self._content = content
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"JaggedArray({self._offsets}, {self._content})"
 
     @property
-    def offsets(self):
+    def offsets(self) -> NDArrayAny:
         """
         Starting and stopping entries for each variable-length list. The length
         of the ``offsets`` is one greater than the number of lists.
@@ -382,26 +400,28 @@ class JaggedArray:
         return self._offsets
 
     @property
-    def content(self):
+    def content(self) -> Any:
         """
         Contiguous array for data in all nested lists of the jagged array.
         """
         return self._content
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: int) -> Any:
         return self._content[self._offsets[where] : self._offsets[where + 1]]
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._offsets) - 1
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Any]:
         start = self._offsets[0]
         content = self._content
         for stop in self._offsets[1:]:
             yield content[start:stop]
             start = stop
 
-    def parents_localindex(self, entry_start, entry_stop):
+    def parents_localindex(
+        self, entry_start: int, entry_stop: int
+    ) -> tuple[NDArrayAny, NDArrayAny]:
         """
         Args:
             entry_start (int): First entry to include.

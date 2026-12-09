@@ -9,8 +9,12 @@ from __future__ import annotations
 __lazy_modules__ = {"json"}
 
 import json
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, MutableMapping
 
 dtype_to_struct = {
     np.dtype("bool"): "?",
@@ -42,32 +46,48 @@ struct_to_dtype_name = {
 
 
 class SpecialPathItem:
-    def __init__(self, name):
+    name: str
+
+    def __init__(self, name: str) -> None:
         self.name = name
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"SpecialPathItem({self.name!r})"
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return isinstance(other, SpecialPathItem) and self.name == other.name
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash((SpecialPathItem, self.name))
 
 
-def add_to_path(forth_obj, context, field):
+def add_to_path(
+    forth_obj: ForthGenerator | None,
+    context: MutableMapping[str, Any],
+    field: Any,
+) -> MutableMapping[str, Any]:
     if forth_obj is not None:
         context = dict(context)
         context["path"] = context["path"] + (field,)
     return context
 
 
-def get_first_key_number(context, extra_fields=()):
+def get_first_key_number(
+    context: Mapping[str, Any], extra_fields: tuple[Any, ...] = ()
+) -> int:
     return abs(hash(context["path"] + extra_fields))
 
 
 class ForthGenerator:
-    def __init__(self, interp):
+    _interp: Any
+    _active_node: Node
+    _top_node: Node
+    _stack_of_active_nodes: list[Node]
+    _final_code: list[str]
+    _final_header: list[str]
+    _final_init: list[str]
+
+    def __init__(self, interp: Any) -> None:
         self._interp = interp
         self._active_node = self._top_node = Node("TOP")
         self._stack_of_active_nodes = []
@@ -76,26 +96,31 @@ class ForthGenerator:
         self._final_init = []
 
     @property
-    def model(self):
+    def model(self) -> Node:
         return self._top_node
 
     @property
-    def active_node(self):
+    def active_node(self) -> Node:
         return self._active_node
 
     @property
-    def final_code(self):
+    def final_code(self) -> list[str]:
         return self._final_code
 
     @property
-    def final_header(self):
+    def final_header(self) -> list[str]:
         return self._final_header
 
     @property
-    def final_init(self):
+    def final_init(self) -> list[str]:
         return self._final_init
 
-    def add_node(self, new_node, current_node=None, parent_node_name=None):
+    def add_node(
+        self,
+        new_node: Node,
+        current_node: Node | None = None,
+        parent_node_name: str | None = None,
+    ) -> None:
         if current_node is None:
             current_node = self._top_node
         if parent_node_name is None:
@@ -112,46 +137,55 @@ class ForthGenerator:
             for child_node in current_node.children:
                 self.add_node(new_node, child_node, parent_node_name)
 
-    def reset_active_node(self):
+    def reset_active_node(self) -> None:
         self._active_node = self._top_node
         self._stack_of_active_nodes = []
 
-    def set_active_node(self, model):
+    def set_active_node(self, model: Node) -> None:
         self._active_node = model
 
-    def push_active_node(self, model):
+    def push_active_node(self, model: Node) -> None:
         self._stack_of_active_nodes.append(self._active_node)
         self._active_node = model
 
-    def pop_active_node(self):
+    def pop_active_node(self) -> None:
         self._active_node = self._stack_of_active_nodes.pop()
 
-    def _debug_forth(self):
+    def _debug_forth(self) -> None:
         self._interp._debug_forth(self)
 
 
-def get_forth_obj(context):
+def get_forth_obj(context: Mapping[str, Any]) -> ForthGenerator | None:
     """
     Returns a the Forth Generator object if ForthGeneration is to be done, else None.
     """
     if hasattr(context.get("forth"), "gen"):
-        return context["forth"].gen
+        return cast("ForthGenerator", context["forth"].gen)
     else:
         return None
 
 
 class Node:
+    _name: str
+    _pre_code: list[str]
+    _post_code: list[str]
+    _init_code: list[str]
+    _header_code: list[str]
+    _form_details: dict[str, Any]
+    _field_name: str | None
+    _children: list[Node]
+
     def __init__(
         self,
-        name,
-        pre_code=None,
-        post_code=None,
-        init_code=None,
-        header_code=None,
-        form_details=None,
-        field_name=None,
-        children=None,
-    ):
+        name: str,
+        pre_code: list[str] | None = None,
+        post_code: list[str] | None = None,
+        init_code: list[str] | None = None,
+        header_code: list[str] | None = None,
+        form_details: dict[str, Any] | None = None,
+        field_name: str | None = None,
+        children: list[Node] | None = None,
+    ) -> None:
         self._name = name
         self._pre_code = [] if pre_code is None else pre_code
         self._post_code = [] if post_code is None else post_code
@@ -161,7 +195,7 @@ class Node:
         self._field_name = field_name
         self._children = [] if children is None else children
 
-    def __str__(self, indent="") -> str:
+    def __str__(self, indent: str = "") -> str:
         children = (",\n" + indent + "  ").join(
             x.__str__(indent + "  ") for x in self._children
         )
@@ -177,50 +211,50 @@ class Node:
 {indent}  children=[{children}])"""
 
     @property
-    def name(self):
+    def name(self) -> str:
         return self._name
 
     @name.setter
-    def name(self, new_name):
+    def name(self, new_name: str) -> None:
         self._name = new_name
 
     @property
-    def pre_code(self):
+    def pre_code(self) -> list[str]:
         return self._pre_code
 
     @property
-    def post_code(self):
+    def post_code(self) -> list[str]:
         return self._post_code
 
     @property
-    def header_code(self):
+    def header_code(self) -> list[str]:
         return self._header_code
 
     @property
-    def init_code(self):
+    def init_code(self) -> list[str]:
         return self._init_code
 
     @property
-    def form_details(self):
+    def form_details(self) -> dict[str, Any]:
         return self._form_details
 
     @form_details.setter
-    def form_details(self, form_details):
+    def form_details(self, form_details: dict[str, Any]) -> None:
         self._form_details = form_details
 
     @property
-    def field_name(self):
+    def field_name(self) -> str | None:
         return self._field_name
 
     @field_name.setter
-    def field_name(self, new_name):
+    def field_name(self, new_name: str | None) -> None:
         self._field_name = new_name
 
     @property
-    def children(self):
+    def children(self) -> list[Node]:
         return self._children
 
-    def derive_form(self):
+    def derive_form(self) -> dict[str, Any]:
         if self._name.endswith(":prebuilt"):
             return self._form_details
         elif self._form_details.get("class") == "NumpyArray":

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 __lazy_modules__ = {"awkward", "numpy", "uproot.behaviors.TBranch", "uproot.extras"}
 
+from typing import TYPE_CHECKING, Any, cast
+
 import awkward
 import numpy
 
@@ -19,14 +21,21 @@ import uproot.behaviors.TBranch
 import uproot.extras
 import uproot.interpretation
 
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping
+
+    import uproot.interpretation.library
+    import uproot.models.TBasket
+    from uproot._typing import NDArrayAny
+
 
 class CustomInterpretation(uproot.interpretation.Interpretation):
     def __init__(
         self,
         branch: uproot.behaviors.TBranch.TBranch,
-        context: dict,
+        context: MutableMapping[str, Any],
         simplify: bool,
-    ):
+    ) -> None:
         """
         Args:
             branch (:doc:`uproot.behaviors.TBranch.TBranch`): The ``TBranch`` to
@@ -47,7 +56,7 @@ class CustomInterpretation(uproot.interpretation.Interpretation):
     def match_branch(
         cls,
         branch: uproot.behaviors.TBranch.TBranch,
-        context: dict,
+        context: MutableMapping[str, Any],
         simplify: bool,
     ) -> bool:
         """
@@ -70,16 +79,16 @@ class CustomInterpretation(uproot.interpretation.Interpretation):
         """
         The name of the type of the interpretation.
         """
-        return self._branch.streamer.typename
+        return cast(str, cast(Any, self._branch.streamer).typename)
 
     @property
-    def cache_key(self) -> str:
+    def cache_key(self) -> int:
         """
         The cache key of the interpretation.
         """
         return id(self)
 
-    def __eq__(self, other) -> bool:
+    def __eq__(self, other: object) -> bool:
         return self is other
 
     def __repr__(self) -> str:
@@ -90,14 +99,14 @@ class CustomInterpretation(uproot.interpretation.Interpretation):
 
     def final_array(
         self,
-        basket_arrays,
-        entry_start,
-        entry_stop,
-        entry_offsets,
-        library,
-        branch,
-        options,
-    ):
+        basket_arrays: dict[int, Any],
+        entry_start: int,
+        entry_stop: int,
+        entry_offsets: list[int],
+        library: uproot.interpretation.library.Library,
+        branch: uproot.behaviors.TBranch.TBranch,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         """
         Concatenate the arrays from the baskets and return the final array.
         """
@@ -144,23 +153,23 @@ class AsBinary(uproot.interpretation.Interpretation):
     """
 
     @property
-    def cache_key(self) -> str:
+    def cache_key(self) -> int:
         return id(self)
 
-    def __eq__(self, other) -> bool:
+    def __eq__(self, other: object) -> bool:
         return self is other
 
     def basket_array(
         self,
-        data,
-        byte_offsets,
-        basket,
-        branch,
-        context,
-        cursor_offset,
-        library,
-        interp_options,
-    ):
+        data: NDArrayAny,
+        byte_offsets: NDArrayAny | None,
+        basket: uproot.models.TBasket.Model_TBasket,
+        branch: uproot.behaviors.TBranch.TBranch,
+        context: MutableMapping[str, Any],
+        cursor_offset: int,
+        library: uproot.interpretation.library.Library,
+        interp_options: MutableMapping[str, Any],
+    ) -> Any:
         if byte_offsets is not None:
             counts = byte_offsets[1:] - byte_offsets[:-1]
         else:
@@ -170,7 +179,7 @@ class AsBinary(uproot.interpretation.Interpretation):
             if counts is not None:
                 return awkward.unflatten(data, counts)
             else:
-                fSize = branch.streamer.member("fSize")
+                fSize = cast(Any, branch.streamer).member("fSize")
                 return awkward.from_numpy(data.reshape(-1, fSize))
 
         elif library.name == "np":
@@ -182,7 +191,7 @@ class AsBinary(uproot.interpretation.Interpretation):
                 bytes_per_event = counts[0] if counts.size != 0 else 0
                 return data.reshape(-1, bytes_per_event)
             else:
-                fSize = branch.streamer.member("fSize")
+                fSize = cast(Any, branch.streamer).member("fSize")
                 return data.reshape(-1, fSize).view(">u1")
         else:
             raise ValueError(
@@ -191,14 +200,14 @@ class AsBinary(uproot.interpretation.Interpretation):
 
     def final_array(
         self,
-        basket_arrays,
-        entry_start,
-        entry_stop,
-        entry_offsets,
-        library,
-        branch,
-        options,
-    ):
+        basket_arrays: dict[int, Any],
+        entry_start: int,
+        entry_stop: int,
+        entry_offsets: list[int],
+        library: uproot.interpretation.library.Library,
+        branch: uproot.behaviors.TBranch.TBranch,
+        options: MutableMapping[str, Any],
+    ) -> Any:
 
         basket_entry_starts = numpy.array(entry_offsets[:-1])
         basket_entry_stops = numpy.array(entry_offsets[1:])

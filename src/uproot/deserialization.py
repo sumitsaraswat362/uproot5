@@ -15,7 +15,7 @@ __lazy_modules__ = {"collections.abc"}
 import struct
 import sys
 from collections.abc import Iterator, MutableMapping
-from typing import TYPE_CHECKING, Any, TextIO
+from typing import TYPE_CHECKING, Any, TextIO, cast
 
 import numpy
 
@@ -186,7 +186,7 @@ def numbytes_check(
     num_bytes: int | None,
     classname: str,
     context: MutableMapping[str, Any],
-    file_path: str | None,
+    file_path: Any,
 ) -> None:
     """
     Args:
@@ -394,8 +394,8 @@ class DeserializationError(Exception):
     def __init__(
         self,
         message: str,
-        chunk: uproot.source.chunk.Chunk,
-        cursor: uproot.source.cursor.Cursor,
+        chunk: uproot.source.chunk.Chunk | None,
+        cursor: uproot.source.cursor.Cursor | None,
         context: MutableMapping[str, Any],
         file_path: Any,
     ) -> None:
@@ -534,10 +534,10 @@ in file {}{}""".format("\n".join(lines), self.message, self.file_path, in_parent
                 --- --- ---   C   J --- ---   C --- --- ---   {   {
                       101.0           202.0           303.0
         """
-        cursor = self.cursor.copy()
+        cursor = cast(Any, self.cursor).copy()
         cursor.skip(skip_bytes)
         cursor.debug(
-            self.chunk,
+            cast(Any, self.chunk),
             context=self.context,
             limit_bytes=limit_bytes,
             dtype=dtype,
@@ -562,10 +562,12 @@ in file {}{}""".format("\n".join(lines), self.message, self.file_path, in_parent
         returns a NumPy array for further inspection.
         """
         dt = numpy.dtype(dtype)
-        cursor = self.cursor.copy()
+        cursor = cast(Any, self.cursor).copy()
         cursor.skip(skip_bytes)
-        out = self.chunk.remainder(cursor.index, cursor, self.context)
-        return out[: (len(out) // dt.itemsize) * dt.itemsize].view(dt)
+        out = cast(Any, self.chunk).remainder(cursor.index, cursor, self.context)
+        return cast(
+            "npt.NDArray[Any]", out[: (len(out) // dt.itemsize) * dt.itemsize].view(dt)
+        )
 
     @property
     def partial_object(self) -> Any:

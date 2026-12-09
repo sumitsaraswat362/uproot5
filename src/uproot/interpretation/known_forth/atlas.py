@@ -6,9 +6,10 @@ This module defines ATLAS specific known forth code
 
 from __future__ import annotations
 
-__lazy_modules__ = {"re"}
+__lazy_modules__ = {"re", "typing"}
 
 import re
+from typing import Any
 
 
 class VectorVectorElementLink:
@@ -60,14 +61,14 @@ output node4-data uint32
 loop
 """
 
-    def __init__(self, typename):
+    def __init__(self, typename: str) -> None:
         self.typename = typename
         self.inner_typename = re.sub(
             "std::vector<std::vector<(.*)>>", r"\1", self.typename
         )
 
     @property
-    def awkward_form(self):
+    def awkward_form(self) -> dict[str, Any]:
         return {
             "class": "ListOffsetArray",
             "offsets": "i64",

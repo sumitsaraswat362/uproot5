@@ -731,7 +731,7 @@ def check_step_size(step_size: int | str) -> None:
 
 
 def trim_final(
-    basket_arrays: Sequence[Any],
+    basket_arrays: Mapping[int, Any] | Sequence[Any],
     entry_start: int,
     entry_stop: int,
     entry_offsets: Sequence[int],
@@ -786,7 +786,7 @@ _primitive_awkward_form: dict[numpy.dtype[Any], AwkwardForm] = {}
 
 
 def awkward_form(
-    model: numpy.dtype[Any] | type[uproot.model.Model],
+    model: Any,
     file: uproot.reading.ReadOnlyFile,
     context: Mapping[str, Any],
 ) -> AwkwardForm:
@@ -856,10 +856,11 @@ def recursively_fix_awkward_form_of_iter(
         fixed: dict[str, AwkwardForm] = {}
         record_form: Any = form
         key_str: str
-        subinterpretation: uproot.interpretation.Interpretation
         for key_str, subinterpretation in interpretation.subbranches.items():
             fixed[key_str] = recursively_fix_awkward_form_of_iter(
-                awkward, subinterpretation, record_form.content(key_str)
+                awkward,
+                cast("uproot.interpretation.Interpretation", subinterpretation),
+                record_form.content(key_str),
             )
         return awkward.forms.RecordForm(
             list(fixed.values()),

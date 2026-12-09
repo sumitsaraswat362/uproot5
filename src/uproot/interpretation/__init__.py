@@ -13,6 +13,19 @@ that determine the default interpretation of a
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping
+
+    import numpy
+
+    import uproot.behaviors.TBranch
+    import uproot.interpretation.library
+    import uproot.models.TBasket
+    import uproot.reading
+    from uproot._typing import NDArrayAny
+
 
 class Interpretation:
     """
@@ -34,7 +47,7 @@ class Interpretation:
     """
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str | int:
         """
         String that uniquely specifies this interpretation, to use as part of
         an array's cache key.
@@ -42,7 +55,7 @@ class Interpretation:
         raise NotImplementedError(f"{type(self).__name__} has no cache_key")
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         """
         String that describes this interpretation as a C++ type.
 
@@ -52,14 +65,20 @@ class Interpretation:
         raise NotImplementedError(f"{type(self).__name__} has no typename")
 
     @property
-    def numpy_dtype(self):
+    def numpy_dtype(self) -> numpy.dtype[Any]:
         """
         The ``numpy.dtype`` to use to put objects of this type in a NumPy array.
         """
         raise NotImplementedError(f"{type(self).__name__} has no numpy_dtype")
 
     @staticmethod
-    def _make_context(context, index_format, header, tobject_header, breadcrumbs):
+    def _make_context(
+        context: MutableMapping[str, Any] | None,
+        index_format: str,
+        header: bool,
+        tobject_header: bool,
+        breadcrumbs: tuple[type[Any], ...],
+    ) -> MutableMapping[str, Any]:
         if context is None:
             context = {}
         context["index_format"] = index_format
@@ -71,13 +90,13 @@ class Interpretation:
 
     def awkward_form(
         self,
-        file,
-        context=None,
-        index_format="i64",
-        header=False,
-        tobject_header=False,
-        breadcrumbs=(),
-    ):
+        file: uproot.reading.ReadOnlyFile,
+        context: MutableMapping[str, Any] | None = None,
+        index_format: str = "i64",
+        header: bool = False,
+        tobject_header: bool = False,
+        breadcrumbs: tuple[type[Any], ...] = (),
+    ) -> Any:
         """
         Args:
             file (:doc:`uproot.reading.ReadOnlyFile`): File to use to generate
@@ -103,15 +122,15 @@ class Interpretation:
 
     def basket_array(
         self,
-        data,
-        byte_offsets,
-        basket,
-        branch,
-        context,
-        cursor_offset,
-        library,
-        interp_options,
-    ):
+        data: NDArrayAny,
+        byte_offsets: NDArrayAny | None,
+        basket: uproot.models.TBasket.Model_TBasket,
+        branch: uproot.behaviors.TBranch.TBranch,
+        context: MutableMapping[str, Any],
+        cursor_offset: int,
+        library: uproot.interpretation.library.Library,
+        interp_options: MutableMapping[str, Any],
+    ) -> Any:
         """
         Args:
             data (array of ``numpy.uint8``): Raw but uncompressed data from the
@@ -139,14 +158,14 @@ class Interpretation:
 
     def final_array(
         self,
-        basket_arrays,
-        entry_start,
-        entry_stop,
-        entry_offsets,
-        library,
-        branch,
-        interp_options,
-    ):
+        basket_arrays: dict[int, Any],
+        entry_start: int,
+        entry_stop: int,
+        entry_offsets: list[int],
+        library: uproot.interpretation.library.Library,
+        branch: uproot.behaviors.TBranch.TBranch,
+        interp_options: MutableMapping[str, Any],
+    ) -> Any:
         """
         Args:
             basket_arrays (dict of int \u2192 array): Mapping from ``TBasket``
@@ -173,10 +192,10 @@ class Interpretation:
         """
         raise NotImplementedError(f"{type(self).__name__} has no final_array")
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         raise AssertionError
 
-    def hook_before_basket_array(self, *args, **kwargs):
+    def hook_before_basket_array(self, *args: Any, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.interpretation.Interpretation.basket_array`,
         before any interpretation.
@@ -185,7 +204,7 @@ class Interpretation:
         :ref:`uproot.interpretation.Interpretation.basket_array`.
         """
 
-    def hook_after_basket_array(self, *args, **kwargs):
+    def hook_after_basket_array(self, *args: Any, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.interpretation.Interpretation.basket_array`,
         after all interpretation.
@@ -194,7 +213,7 @@ class Interpretation:
         :ref:`uproot.interpretation.Interpretation.basket_array`.
         """
 
-    def hook_before_final_array(self, *args, **kwargs):
+    def hook_before_final_array(self, *args: Any, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.interpretation.Interpretation.final_array`,
         before any trimming, finalization, or grouping.
@@ -203,14 +222,14 @@ class Interpretation:
         :ref:`uproot.interpretation.Interpretation.final_array`.
         """
 
-    def hook_before_library_finalize(self, *args, **kwargs):
+    def hook_before_library_finalize(self, *args: Any, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.interpretation.Interpretation.final_array`,
         after trimming but before calling the
         :ref:`uproot.interpretation.library.Library.finalize` routine.
         """
 
-    def hook_after_final_array(self, *args, **kwargs):
+    def hook_after_final_array(self, *args: Any, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.interpretation.Interpretation.final_array`,
         after all trimming, finalization, and grouping.

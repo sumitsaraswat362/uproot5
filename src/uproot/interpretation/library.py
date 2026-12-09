@@ -28,18 +28,26 @@ __lazy_modules__ = {"awkward", "json", "numpy", "warnings"}
 
 import json
 import warnings
+from typing import TYPE_CHECKING, Any, cast
 
 import awkward
 import numpy
 
 import uproot
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, MutableMapping
 
-def _rename(name, context):
+    import numpy.typing as npt
+
+    import uproot.behaviors.TBranch
+
+
+def _rename(name: str, context: Mapping[str, Any] | None) -> str:
     if context is None or "rename" not in context:
         return name
     else:
-        return context["rename"]
+        return cast(str, context["rename"])
 
 
 class Library:
@@ -59,14 +67,17 @@ class Library:
     private registry in the :doc:`uproot.interpretation.library` module.
     """
 
+    if TYPE_CHECKING:
+        name: str
+
     @property
-    def imported(self):
+    def imported(self) -> Any:
         """
         Attempts to import the library and returns the imported module.
         """
         raise AssertionError
 
-    def empty(self, shape, dtype):
+    def empty(self, shape: tuple[int, ...], dtype: npt.DTypeLike) -> Any:
         """
         Args:
             shape (tuple of int): NumPy array ``shape``. (The first item must
@@ -78,7 +89,7 @@ class Library:
         """
         return numpy.empty(shape, dtype)
 
-    def zeros(self, shape, dtype):
+    def zeros(self, shape: tuple[int, ...], dtype: npt.DTypeLike) -> Any:
         """
         Args:
             shape (tuple of int): NumPy array ``shape``. (The first item must
@@ -91,8 +102,14 @@ class Library:
         return numpy.zeros(shape, dtype)
 
     def finalize(
-        self, array, branch, interpretation, entry_start, entry_stop, interp_options
-    ):
+        self,
+        array: Any,
+        branch: uproot.behaviors.TBranch.TBranch,
+        interpretation: uproot.interpretation.Interpretation,
+        entry_start: int,
+        entry_stop: int,
+        interp_options: MutableMapping[str, Any],
+    ) -> Any:
         """
         Args:
             array (array): Internal, temporary, trimmed array. If this is a
@@ -113,7 +130,12 @@ class Library:
         """
         raise AssertionError
 
-    def group(self, arrays, expression_context, how):
+    def group(
+        self,
+        arrays: Mapping[str, Any],
+        expression_context: list[tuple[str, dict[str, Any]]],
+        how: Any,
+    ) -> Any:
         """
         Args:
             arrays (dict of str \u2192 array): Mapping from names to finalized
@@ -142,7 +164,7 @@ class Library:
                 "dict)"
             )
 
-    def global_index(self, array, global_offset):
+    def global_index(self, array: Any, global_offset: int) -> Any:
         """
         Args:
             array (array): The library-appropriate array whose global index
@@ -158,7 +180,7 @@ class Library:
         """
         return array
 
-    def concatenate(self, all_arrays):
+    def concatenate(self, all_arrays: list[Any]) -> Any:
         """
         Args:
             all_arrays (list of arrays): A list of library-appropriate arrays
@@ -168,10 +190,10 @@ class Library:
         """
         raise AssertionError
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return repr(self.name)
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if not isinstance(other, Library):
             return NotImplemented
 
@@ -202,12 +224,20 @@ class NumPy(Library):
     name = "np"
 
     @property
-    def imported(self):
+    def imported(self) -> Any:
         import numpy
 
         return numpy
 
-    def finalize(self, array, branch, interpretation, entry_start, entry_stop, options):
+    def finalize(
+        self,
+        array: Any,
+        branch: uproot.behaviors.TBranch.TBranch,
+        interpretation: uproot.interpretation.Interpretation,
+        entry_start: int,
+        entry_stop: int,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         if isinstance(array, uproot.interpretation.jagged.JaggedArray) and isinstance(
             array.content,
             uproot.interpretation.objects.StridedObjectArray,
@@ -224,8 +254,8 @@ class NumPy(Library):
             uproot.interpretation.objects.StridedObjectArray,
         ):
             out = numpy.zeros(array.shape, dtype=object)
-            for i, x in array.ndenumerate():
-                out[i] = x
+            for idx, x in array.ndenumerate():
+                out[idx] = x
             return out
 
         elif isinstance(
@@ -244,10 +274,11 @@ class NumPy(Library):
         else:
             return array
 
-    def concatenate(self, all_arrays):
+    def concatenate(self, all_arrays: list[Any]) -> Any:
         if len(all_arrays) == 0:
             return all_arrays
 
+        keys: Iterable[Any]
         if isinstance(all_arrays[0], (tuple, list)):
             keys = range(len(all_arrays[0]))
         elif isinstance(all_arrays[0], dict):
@@ -255,7 +286,7 @@ class NumPy(Library):
         else:
             raise AssertionError(repr(all_arrays[0]))
 
-        to_concatenate = {k: [] for k in keys}
+        to_concatenate: dict[Any, list[Any]] = {k: [] for k in keys}
         for arrays in all_arrays:
             for k in keys:
                 to_concatenate[k].append(arrays[k])
@@ -272,7 +303,7 @@ class NumPy(Library):
             raise AssertionError(f"checked above, but it is {type(all_arrays[0])}")
 
 
-def _strided_to_awkward(awkward, path, interpretation, data):
+def _strided_to_awkward(awkward: Any, path: str, interpretation: Any, data: Any) -> Any:
     contents = []
     names = []
     data = data.reshape(-1)
@@ -300,7 +331,7 @@ def _strided_to_awkward(awkward, path, interpretation, data):
     return out
 
 
-def _object_to_awkward_json(form, obj):
+def _object_to_awkward_json(form: dict[str, Any], obj: Any) -> Any:
     if form["class"] == "NumpyArray":
         return obj
 
@@ -341,7 +372,7 @@ def _object_to_awkward_json(form, obj):
         raise AssertionError(form["class"])
 
 
-def _awkward_offsets(awkward, form, array):
+def _awkward_offsets(awkward: Any, form: dict[str, Any], array: Any) -> Any:
     if isinstance(array, awkward.contents.EmptyArray):
         if form["offsets"] == "i32":
             return awkward.index.Index32(numpy.zeros(1, dtype=numpy.int32))
@@ -368,19 +399,19 @@ def _awkward_offsets(awkward, form, array):
             raise AssertionError(form["offsets"])
 
 
-def _awkward_json_to_array(awkward, form, array):
+def _awkward_json_to_array(awkward: Any, form: dict[str, Any], array: Any) -> Any:
     if form["class"] == "NumpyArray":
-        form = awkward.forms.from_json(json.dumps(form))
-        dtype = awkward.types.numpytype.primitive_to_dtype(form.primitive)
+        parsed_form = awkward.forms.from_json(json.dumps(form))
+        dtype = awkward.types.numpytype.primitive_to_dtype(parsed_form.primitive)
         if isinstance(array, awkward.contents.EmptyArray):
             return awkward.contents.NumpyArray(
                 numpy.empty(0, dtype=dtype),
-                parameters=form.parameters,
+                parameters=parsed_form.parameters,
             )
         else:
             return awkward.contents.NumpyArray(
                 numpy.asarray(array.data, dtype=dtype),
-                parameters=form.parameters,
+                parameters=parsed_form.parameters,
             )
 
     elif form["class"] == "RecordArray":
@@ -470,13 +501,18 @@ def _awkward_json_to_array(awkward, form, array):
         raise AssertionError(form["class"])
 
 
-def _awkward_add_doc(awkward, array, branch, ak_add_doc):
+def _awkward_add_doc(
+    awkward: Any,
+    array: Any,
+    branch: uproot.behaviors.TBranch.TBranch,
+    ak_add_doc: Any,
+) -> Any:
     for key, value in uproot._util.ak_add_doc_parameters(branch, ak_add_doc).items():
         array = awkward.with_parameter(array, key, value)
     return array
 
 
-def _object_to_awkward_array(awkward, form, array):
+def _object_to_awkward_array(awkward: Any, form: dict[str, Any], array: Any) -> Any:
     unlabeled = awkward.from_iter(
         (_object_to_awkward_json(form, x) for x in array),
         highlevel=False,
@@ -514,12 +550,20 @@ class Awkward(Library):
     name = "ak"
 
     @property
-    def imported(self):
+    def imported(self) -> Any:
         import awkward
 
         return awkward
 
-    def finalize(self, array, branch, interpretation, entry_start, entry_stop, options):
+    def finalize(
+        self,
+        array: Any,
+        branch: uproot.behaviors.TBranch.TBranch,
+        interpretation: uproot.interpretation.Interpretation,
+        entry_start: int,
+        entry_stop: int,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         awkward = self.imported
 
         ak_add_doc = options.get("ak_add_doc", False)
@@ -589,7 +633,9 @@ class Awkward(Library):
 
         elif isinstance(interpretation, uproot.interpretation.objects.AsObjects):
             form = json.loads(
-                interpretation.awkward_form(interpretation.branch.file).to_json()
+                cast(Any, interpretation)
+                .awkward_form(cast(Any, interpretation).branch.file)
+                .to_json()
             )
             return _awkward_add_doc(
                 awkward,
@@ -599,6 +645,7 @@ class Awkward(Library):
             )
 
         elif array.dtype.names is not None:
+            length: int | None
             length, shape = array.shape[0], array.shape[1:]
             array = array.reshape(-1)
             contents = []
@@ -623,7 +670,12 @@ class Awkward(Library):
                 ak_add_doc,
             )
 
-    def group(self, arrays, expression_context, how):
+    def group(
+        self,
+        arrays: Mapping[str, Any],
+        expression_context: list[tuple[str, dict[str, Any]]],
+        how: Any,
+    ) -> Any:
         awkward = self.imported
 
         if how is tuple:
@@ -643,7 +695,7 @@ class Awkward(Library):
                 )
         elif how == "zip":
             nonjagged = []
-            offsets = []
+            group_offsets: list[Any] = []
             jaggeds = []
             renamed_arrays = {}
             for name, context in expression_context:
@@ -656,21 +708,21 @@ class Awkward(Library):
                         array_layout = array.layout.to_ListOffsetArray64(True)
                     else:
                         array_layout = array.layout
-                    if len(offsets) == 0:
-                        offsets.append(array_layout.offsets)
+                    if len(group_offsets) == 0:
+                        group_offsets.append(array_layout.offsets)
                         jaggeds.append([_rename(name, context)])
                     else:
-                        for o, j in zip(offsets, jaggeds, strict=True):
+                        for o, j in zip(group_offsets, jaggeds, strict=True):
                             if numpy.array_equal(array_layout.offsets, o):
                                 j.append(_rename(name, context))
                                 break
                         else:
-                            offsets.append(array_layout.offsets)
+                            group_offsets.append(array_layout.offsets)
                             jaggeds.append([_rename(name, context)])
                 else:
                     nonjagged.append(_rename(name, context))
 
-            out = None
+            out: Any = None
             if len(nonjagged) != 0:
                 out = awkward.Array(
                     {name: renamed_arrays[name] for name in nonjagged},
@@ -718,12 +770,13 @@ class Awkward(Library):
                 "None, for an unzipped record array"
             )
 
-    def concatenate(self, all_arrays):
+    def concatenate(self, all_arrays: list[Any]) -> Any:
         awkward = self.imported
 
         if len(all_arrays) == 0:
             return all_arrays
 
+        keys: Iterable[Any]
         if isinstance(all_arrays[0], (tuple, list)):
             keys = range(len(all_arrays[0]))
         elif isinstance(all_arrays[0], dict):
@@ -731,7 +784,7 @@ class Awkward(Library):
         else:
             return awkward.concatenate(all_arrays)
 
-        to_concatenate = {k: [] for k in keys}
+        to_concatenate: dict[Any, list[Any]] = {k: [] for k in keys}
         for arrays in all_arrays:
             for k in keys:
                 to_concatenate[k].append(arrays[k])
@@ -748,7 +801,7 @@ class Awkward(Library):
             raise AssertionError(f"checked above, but it is {type(all_arrays[0])}")
 
 
-def _is_pandas_rangeindex(pandas, index):
+def _is_pandas_rangeindex(pandas: Any, index: Any) -> bool:
     if hasattr(pandas, "RangeIndex") and isinstance(index, pandas.RangeIndex):
         return True
     elif hasattr(index, "is_integer") and index.is_integer():
@@ -761,7 +814,13 @@ def _is_pandas_rangeindex(pandas, index):
         return False
 
 
-def _strided_to_pandas(path, interpretation, data, arrays, columns):
+def _strided_to_pandas(
+    path: tuple[str, ...],
+    interpretation: Any,
+    data: Any,
+    arrays: list[Any],
+    columns: list[tuple[str, ...]],
+) -> None:
     for name, member in interpretation.members:
         if not name.startswith("@"):
             p = (*path, name)
@@ -772,14 +831,18 @@ def _strided_to_pandas(path, interpretation, data, arrays, columns):
                 columns.append(p)
 
 
-def _pandas_basic_index(pandas, entry_start, entry_stop):
+def _pandas_basic_index(pandas: Any, entry_start: int, entry_stop: int) -> Any:
     if hasattr(pandas, "RangeIndex"):
         return pandas.RangeIndex(entry_start, entry_stop)
     else:
         return pandas.Int64Index(range(entry_start, entry_stop))
 
 
-def _pandas_only_series(pandas, original_arrays, expression_context):
+def _pandas_only_series(
+    pandas: Any,
+    original_arrays: Mapping[str, Any],
+    expression_context: list[tuple[str, dict[str, Any]]],
+) -> tuple[dict[str, Any], list[str]]:
     arrays = {}
     names = []
     for name, context in expression_context:
@@ -799,22 +862,22 @@ _awkward_pandas_deprecation_message = (
 )
 
 
-def _warn_awkward_pandas_deprecation():
+def _warn_awkward_pandas_deprecation() -> None:
     # stacklevel=1 points at this line, so Python's default filters show the
     # warning once per session instead of once per column or per iteration
     warnings.warn(_awkward_pandas_deprecation_message, FutureWarning, stacklevel=1)
 
 
 def _process_array_for_pandas(
-    array,
-    finalize,
-    interpretation,
-    branch=None,
-    entry_start=None,
-    entry_stop=None,
-    options=None,
-    form=None,
-):
+    array: Any,
+    finalize: bool,
+    interpretation: uproot.interpretation.Interpretation,
+    branch: uproot.behaviors.TBranch.TBranch | None = None,
+    entry_start: int | None = None,
+    entry_stop: int | None = None,
+    options: MutableMapping[str, Any] | None = None,
+    form: dict[str, Any] | None = None,
+) -> Any:
     if (
         isinstance(array, numpy.ndarray)
         and array.dtype.names is None
@@ -827,13 +890,18 @@ def _process_array_for_pandas(
             return awkward.Array(array)
     else:
         try:
-            interpretation.awkward_form(None)
+            interpretation.awkward_form(cast(Any, None))
         except uproot.interpretation.objects.CannotBeAwkward:
             pass
         else:
             if finalize:
                 array = _libraries[Awkward.name].finalize(
-                    array, branch, interpretation, entry_start, entry_stop, options
+                    array,
+                    cast(Any, branch),
+                    interpretation,
+                    cast(Any, entry_start),
+                    cast(Any, entry_stop),
+                    cast(Any, options),
                 )
                 if isinstance(
                     array.type.content, awkward.types.NumpyType
@@ -843,7 +911,7 @@ def _process_array_for_pandas(
                     _warn_awkward_pandas_deprecation()
                     array = uproot.extras.awkward_pandas().AwkwardExtensionArray(array)
             else:
-                array = _object_to_awkward_array(awkward, form, array)
+                array = _object_to_awkward_array(awkward, cast(Any, form), array)
         return array
 
 
@@ -874,10 +942,18 @@ class Pandas(Library):
     name = "pd"
 
     @property
-    def imported(self):
+    def imported(self) -> Any:
         return uproot.extras.pandas()
 
-    def finalize(self, array, branch, interpretation, entry_start, entry_stop, options):
+    def finalize(
+        self,
+        array: Any,
+        branch: uproot.behaviors.TBranch.TBranch,
+        interpretation: uproot.interpretation.Interpretation,
+        entry_start: int,
+        entry_stop: int,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         pandas = self.imported
         index = _pandas_basic_index(pandas, entry_start, entry_stop)
 
@@ -887,7 +963,12 @@ class Pandas(Library):
 
         return pandas.Series(array, index=index)
 
-    def group(self, arrays, expression_context, how):
+    def group(
+        self,
+        arrays: Mapping[str, Any],
+        expression_context: list[tuple[str, dict[str, Any]]],
+        how: Any,
+    ) -> Any:
         pandas = self.imported
 
         if how is tuple:
@@ -900,19 +981,21 @@ class Pandas(Library):
             return {_rename(name, c): arrays[name] for name, c in expression_context}
 
         elif isinstance(how, str) or how is None:
-            arrays, names = _pandas_only_series(pandas, arrays, expression_context)
-            if len(arrays) == 0:
+            mapped_arrays, names = _pandas_only_series(
+                pandas, arrays, expression_context
+            )
+            if len(mapped_arrays) == 0:
                 return pandas.DataFrame()
             else:
-                arrays = {
+                series_dict = {
                     k: (
                         v
                         if isinstance(v, (pandas.Series, pandas.DataFrame))
                         else pandas.Series(v, name=k)
                     )
-                    for k, v in arrays.items()
+                    for k, v in mapped_arrays.items()
                 }
-                out = pandas.concat(arrays, axis=1, ignore_index=True)
+                out = pandas.concat(series_dict, axis=1, ignore_index=True)
                 out.columns = names
                 return out
 
@@ -923,7 +1006,7 @@ class Pandas(Library):
                 "columns; the value of the str is ignored)"
             )
 
-    def global_index(self, arrays, global_offset):
+    def global_index(self, arrays: Any, global_offset: int) -> Any:
         if isinstance(arrays, tuple):
             return tuple(self.global_index(x, global_offset) for x in arrays)
         elif isinstance(arrays, list):
@@ -939,12 +1022,13 @@ class Pandas(Library):
         arrays.index = arrays.index + global_offset
         return arrays
 
-    def concatenate(self, all_arrays):
+    def concatenate(self, all_arrays: list[Any]) -> Any:
         pandas = self.imported
 
         if len(all_arrays) == 0:
             return all_arrays
 
+        keys: Iterable[Any]
         if isinstance(all_arrays[0], (tuple, list)):
             keys = range(len(all_arrays[0]))
         elif isinstance(all_arrays[0], dict):
@@ -952,7 +1036,7 @@ class Pandas(Library):
         else:
             return pandas.concat(all_arrays)
 
-        to_concatenate = {k: [] for k in keys}
+        to_concatenate: dict[Any, list[Any]] = {k: [] for k in keys}
         for arrays in all_arrays:
             for k in keys:
                 to_concatenate[k].append(arrays[k])
@@ -969,7 +1053,7 @@ class Pandas(Library):
             raise AssertionError(f"checked above, but it is {type(all_arrays[0])}")
 
 
-_libraries = {
+_libraries: dict[str, Library] = {
     NumPy.name: NumPy(),
     Awkward.name: Awkward(),
     Pandas.name: Pandas(),
@@ -992,7 +1076,7 @@ _libraries["Pandas"] = _libraries[Pandas.name]
 _libraries["PANDAS"] = _libraries[Pandas.name]
 
 
-def _regularize_library(library):
+def _regularize_library(library: str | Library | type[Library]) -> Library:
     if isinstance(library, Library):
         if library.name in _libraries:
             return _libraries[library.name]

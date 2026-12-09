@@ -34,6 +34,7 @@ __lazy_modules__ = {
 import contextlib
 import json
 import threading
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import awkward
 import numpy
@@ -41,6 +42,16 @@ import numpy
 import uproot
 import uproot._awkwardforth
 from uproot.interpretation.known_forth import known_forth_of
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, MutableMapping
+
+    import uproot._awkwardforth
+    import uproot.behaviors.TBranch
+    import uproot.interpretation.library
+    import uproot.models.TBasket
+    import uproot.reading
+    from uproot._typing import NDArrayAny
 
 
 class AsObjects(uproot.interpretation.Interpretation):
@@ -63,21 +74,23 @@ class AsObjects(uproot.interpretation.Interpretation):
     special cases that will be picked up here as well
     """
 
-    def __init__(self, model, branch=None):
+    def __init__(
+        self, model: Any, branch: uproot.behaviors.TBranch.TBranch | None = None
+    ) -> None:
         self._model = model
         self._branch = branch
         self._forth = True
         known_forth = known_forth_of(self._model)
         if known_forth is not None:
-            self._complete_forth_code = known_forth.forth_code
-            self._form = known_forth.awkward_form
+            self._complete_forth_code: str | None = known_forth.forth_code
+            self._form: dict[str, Any] | None = known_forth.awkward_form
         else:
             self._complete_forth_code = None
             self._form = None
         self._forth_lock = threading.Lock()
 
     @property
-    def model(self):
+    def model(self) -> Any:
         """
         The full Uproot deserialization model for the data
         (:doc:`uproot.model.Model` or :doc:`uproot.containers.AsContainer`).
@@ -85,23 +98,23 @@ class AsObjects(uproot.interpretation.Interpretation):
         return self._model
 
     @property
-    def branch(self):
+    def branch(self) -> uproot.behaviors.TBranch.TBranch | None:
         """
         The ``TBranch`` from which the data are drawn. May be None.
         """
         return self._branch
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if isinstance(self._model, type):
             model = self._model.__name__
         else:
             model = repr(self._model)
         return f"AsObjects({model})"
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return isinstance(other, AsObjects) and self._model == other._model
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, Any]:
         return {
             k: (
                 uproot.model._LockPlaceholder()
@@ -111,7 +124,7 @@ class AsObjects(uproot.interpretation.Interpretation):
             for k, v in self.__dict__.items()
         }
 
-    def __setstate__(self, state):
+    def __setstate__(self, state: dict[str, Any]) -> None:
         instance_data = {
             k: threading.Lock() if isinstance(v, uproot.model._LockPlaceholder) else v
             for k, v in state.items()
@@ -119,16 +132,16 @@ class AsObjects(uproot.interpretation.Interpretation):
         self.__dict__.update(instance_data)
 
     @property
-    def numpy_dtype(self):
+    def numpy_dtype(self) -> numpy.dtype[Any]:
         return numpy.dtype(object)
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         content_key = uproot.containers._content_cache_key(self._model)
         return f"{type(self).__name__}({content_key})"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         if isinstance(self._model, uproot.containers.AsContainer):
             return self._model.typename
         else:
@@ -136,32 +149,32 @@ class AsObjects(uproot.interpretation.Interpretation):
 
     def awkward_form(
         self,
-        file,
-        context=None,
-        index_format="i64",
-        header=False,
-        tobject_header=False,
-        breadcrumbs=(),
-    ):
+        file: uproot.reading.ReadOnlyFile,
+        context: MutableMapping[str, Any] | None = None,
+        index_format: str = "i64",
+        header: bool = False,
+        tobject_header: bool = False,
+        breadcrumbs: tuple[type[Any], ...] = (),
+    ) -> Any:
         if self._form is not None:
             return awkward.forms.from_dict(self._form)
 
         context = self._make_context(
             context, index_format, header, tobject_header, breadcrumbs
         )
-        return self._model.awkward_form(self._branch.file, context)
+        return self._model.awkward_form(cast(Any, self._branch).file, context)
 
     def basket_array(
         self,
-        data,
-        byte_offsets,
-        basket,
-        branch,
-        context,
-        cursor_offset,
-        library,
-        options,
-    ):
+        data: NDArrayAny,
+        byte_offsets: NDArrayAny | None,
+        basket: uproot.models.TBasket.Model_TBasket,
+        branch: uproot.behaviors.TBranch.TBranch,
+        context: MutableMapping[str, Any],
+        cursor_offset: int,
+        library: uproot.interpretation.library.Library,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         self.hook_before_basket_array(
             data=data,
             byte_offsets=byte_offsets,
@@ -185,7 +198,7 @@ class AsObjects(uproot.interpretation.Interpretation):
         ):
             output = self.basket_array_forth(
                 data,
-                byte_offsets,
+                cast("NDArrayAny", byte_offsets),
                 basket,
                 branch,
                 context,
@@ -196,7 +209,12 @@ class AsObjects(uproot.interpretation.Interpretation):
 
         else:
             output = ObjectArray(
-                self._model, branch, context, byte_offsets, data, cursor_offset
+                self._model,
+                branch,
+                context,
+                cast("NDArrayAny", byte_offsets),
+                data,
+                cursor_offset,
             ).to_numpy()
 
         self.hook_after_basket_array(
@@ -215,15 +233,15 @@ class AsObjects(uproot.interpretation.Interpretation):
 
     def basket_array_forth(
         self,
-        data,
-        byte_offsets,
-        basket,
-        branch,
-        context,
-        cursor_offset,
-        library,
-        options,
-    ):
+        data: NDArrayAny,
+        byte_offsets: NDArrayAny,
+        basket: uproot.models.TBasket.Model_TBasket,
+        branch: uproot.behaviors.TBranch.TBranch,
+        context: MutableMapping[str, Any],
+        cursor_offset: int,
+        library: uproot.interpretation.library.Library,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         import awkward.forth
 
         self.hook_before_basket_array(
@@ -348,7 +366,12 @@ class AsObjects(uproot.interpretation.Interpretation):
 
         return output
 
-    def _assemble_forth(self, forth_obj, node, only_base=False):
+    def _assemble_forth(
+        self,
+        forth_obj: uproot._awkwardforth.ForthGenerator,
+        node: uproot._awkwardforth.Node,
+        only_base: bool = False,
+    ) -> None:
         if only_base != node.name.startswith("base-class "):
             return
 
@@ -364,7 +387,7 @@ class AsObjects(uproot.interpretation.Interpretation):
 
         forth_obj.final_code.extend(node.post_code)
 
-    def _any_NULL(self, form):
+    def _any_NULL(self, form: Any) -> bool:
         # Recursion through form.
         # If NULL is found anywhere, return False as Forth is not fully discovered.
         if form == "NULL":
@@ -384,10 +407,10 @@ class AsObjects(uproot.interpretation.Interpretation):
                         return True
             return False
 
-    def _debug_forth(self, forth_obj):
+    def _debug_forth(self, forth_obj: uproot._awkwardforth.ForthGenerator) -> None:
         self._assemble_forth(forth_obj, forth_obj.model.children[0])
         expected_form = self._model.awkward_form(
-            self._branch.file,
+            cast(Any, self._branch).file,
             {
                 "index_format": "i64",
                 "header": False,
@@ -415,7 +438,14 @@ input stream
     loop
     """)
 
-    def _discover_forth(self, data, byte_offsets, branch, context, cursor_offset):
+    def _discover_forth(
+        self,
+        data: NDArrayAny,
+        byte_offsets: NDArrayAny,
+        branch: uproot.behaviors.TBranch.TBranch,
+        context: MutableMapping[str, Any],
+        cursor_offset: int,
+    ) -> NDArrayAny | None:
         output = numpy.empty(len(byte_offsets) - 1, dtype=numpy.dtype(object))
 
         for i in range(len(byte_offsets) - 1):
@@ -457,14 +487,14 @@ input stream
 
     def final_array(
         self,
-        basket_arrays,
-        entry_start,
-        entry_stop,
-        entry_offsets,
-        library,
-        branch,
-        options,
-    ):
+        basket_arrays: dict[int, Any],
+        entry_start: int,
+        entry_stop: int,
+        entry_offsets: list[int],
+        library: uproot.interpretation.library.Library,
+        branch: uproot.behaviors.TBranch.TBranch,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         self.hook_before_final_array(
             basket_arrays=basket_arrays,
             entry_start=entry_start,
@@ -507,7 +537,7 @@ input stream
                     if isinstance(to_append, numpy.ndarray):
                         trimmed.append(
                             uproot.interpretation.library._object_to_awkward_array(
-                                awkward, self._form, to_append
+                                awkward, cast("dict[str, Any]", self._form), to_append
                             )
                         )
                     else:
@@ -595,7 +625,7 @@ input stream
 
         return output
 
-    def simplify(self):
+    def simplify(self) -> uproot.interpretation.Interpretation:
         """
         Attempts to replace this :doc:`uproot.interpretation.objects.AsObjects`
         with an interpretation that can be executed more quickly.
@@ -605,12 +635,15 @@ input stream
         """
         if self._branch is not None:
             with contextlib.suppress(CannotBeStrided):
-                return self._model.strided_interpretation(
-                    self._branch.file,
-                    header=False,
-                    tobject_header=True,
-                    breadcrumbs=(),
-                    original=self._model,
+                return cast(
+                    "uproot.interpretation.Interpretation",
+                    self._model.strided_interpretation(
+                        self._branch.file,
+                        header=False,
+                        tobject_header=True,
+                        breadcrumbs=(),
+                        original=self._model,
+                    ),
                 )
 
         if isinstance(self._model, uproot.containers.AsString):
@@ -619,7 +652,7 @@ input stream
                 header_bytes = 6
             return uproot.interpretation.strings.AsStrings(
                 header_bytes,
-                self._model.length_bytes,
+                cast("Literal['1-5', '4']", self._model.length_bytes),
                 self._model.typename,
                 original=self._model,
             )
@@ -680,7 +713,7 @@ input stream
         return self
 
 
-def _unravel_members(members):
+def _unravel_members(members: list[tuple[Any, Any]]) -> list[tuple[Any, Any]]:
     out = []
     for name, member in members:
         if isinstance(member, AsStridedObjects):
@@ -691,7 +724,13 @@ def _unravel_members(members):
     return out
 
 
-def _strided_awkward_form(awkward, classname, members, file, context):
+def _strided_awkward_form(
+    awkward: Any,
+    classname: str,
+    members: list[tuple[Any, Any]],
+    file: uproot.reading.ReadOnlyFile,
+    context: MutableMapping[str, Any],
+) -> Any:
     contents = {}
     for name, member in members:
         if not context["header"] and name in ("@num_bytes", "@instance_version"):
@@ -752,7 +791,12 @@ class AsStridedObjects(uproot.interpretation.numerical.AsDtype):
     `behavior <https://awkward-array.readthedocs.io/en/latest/ak.behavior.html>`__.
     """
 
-    def __init__(self, model, members, original=None):
+    def __init__(
+        self,
+        model: Any,
+        members: list[tuple[Any, Any]],
+        original: Any = None,
+    ) -> None:
         # Skip the leading run of ``(None, None)`` header markers.
         first_value_loc = 0
         for first_value_loc in range(len(members)):
@@ -780,7 +824,7 @@ class AsStridedObjects(uproot.interpretation.numerical.AsDtype):
         super().__init__(_unravel_members(self._members))
 
     @property
-    def model(self):
+    def model(self) -> Any:
         """
         The full Uproot deserialization model for the data
         (:doc:`uproot.model.Model` or :doc:`uproot.containers.AsContainer`).
@@ -788,7 +832,7 @@ class AsStridedObjects(uproot.interpretation.numerical.AsDtype):
         return self._model
 
     @property
-    def members(self):
+    def members(self) -> list[tuple[Any, Any]]:
         """
         The name (str) and fixed-width
         :doc:`uproot.interpretation.Interpretation` for each member of the
@@ -797,7 +841,7 @@ class AsStridedObjects(uproot.interpretation.numerical.AsDtype):
         return self._members
 
     @property
-    def original(self):
+    def original(self) -> Any:
         """
         If not None, this was the original
         :ref:`uproot.interpretation.objects.AsObjects.model` from an
@@ -806,32 +850,32 @@ class AsStridedObjects(uproot.interpretation.numerical.AsDtype):
         """
         return self._original
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self.inner_shape:
             return f"AsStridedObjects({self._model.__name__}, {self.inner_shape})"
         else:
             return f"AsStridedObjects({self._model.__name__})"
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return isinstance(other, AsStridedObjects) and self._model == other._model
 
     @property
-    def numpy_dtype(self):
+    def numpy_dtype(self) -> numpy.dtype[Any]:
         return numpy.dtype(object)
 
     @property
-    def all_headers_prepended(self):
+    def all_headers_prepended(self) -> bool:
         return self._all_headers_prepended
 
     def awkward_form(
         self,
-        file,
-        context=None,
-        index_format="i64",
-        header=False,
-        tobject_header=False,
-        breadcrumbs=(),
-    ):
+        file: uproot.reading.ReadOnlyFile,
+        context: MutableMapping[str, Any] | None = None,
+        index_format: str = "i64",
+        header: bool = False,
+        tobject_header: bool = False,
+        breadcrumbs: tuple[type[Any], ...] = (),
+    ) -> Any:
         context = self._make_context(
             context, index_format, header, tobject_header, breadcrumbs
         )
@@ -842,26 +886,26 @@ class AsStridedObjects(uproot.interpretation.numerical.AsDtype):
         return form
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         return f"{type(self).__name__}({self._model.__name__})"
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         return uproot.model.classname_decode(self._model.__name__)[0]
 
-    def _wrap_almost_finalized(self, array):
+    def _wrap_almost_finalized(self, array: NDArrayAny) -> Any:
         return StridedObjectArray(self, array)
 
     def final_array(
         self,
-        basket_arrays,
-        entry_start,
-        entry_stop,
-        entry_offsets,
-        library,
-        branch,
-        options,
-    ):
+        basket_arrays: dict[int, Any],
+        entry_start: int,
+        entry_stop: int,
+        entry_offsets: list[int],
+        library: uproot.interpretation.library.Library,
+        branch: uproot.behaviors.TBranch.TBranch,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         self.hook_before_final_array(
             basket_arrays=basket_arrays,
             entry_start=entry_start,
@@ -959,15 +1003,15 @@ class AsStridedObjects(uproot.interpretation.numerical.AsDtype):
 
     def basket_array(
         self,
-        data,
-        byte_offsets,
-        basket,
-        branch,
-        context,
-        cursor_offset,
-        library,
-        options,
-    ):
+        data: NDArrayAny,
+        byte_offsets: NDArrayAny | None,
+        basket: uproot.models.TBasket.Model_TBasket,
+        branch: uproot.behaviors.TBranch.TBranch,
+        context: MutableMapping[str, Any],
+        cursor_offset: int,
+        library: uproot.interpretation.library.Library,
+        options: MutableMapping[str, Any],
+    ) -> NDArrayAny:
         self.hook_before_basket_array(
             data=data,
             byte_offsets=byte_offsets,
@@ -996,7 +1040,10 @@ class AsStridedObjects(uproot.interpretation.numerical.AsDtype):
                 ]
                 + [
                     (x, str(y[0]))
-                    for x, y in sorted(dtype.fields.items(), key=lambda k: k[1][1])
+                    for x, y in sorted(
+                        cast("dict[str, Any]", dtype.fields).items(),
+                        key=lambda k: k[1][1],
+                    )
                 ]
             )
         try:
@@ -1048,11 +1095,11 @@ class CannotBeAwkward(Exception):
     non-conforming type is found.
     """
 
-    def __init__(self, because):
+    def __init__(self, because: str) -> None:
         self._because = because
 
     @property
-    def because(self):
+    def because(self) -> str:
         return self._because
 
 
@@ -1080,8 +1127,14 @@ class ObjectArray:
     """
 
     def __init__(
-        self, model, branch, context, byte_offsets, byte_content, cursor_offset
-    ):
+        self,
+        model: Any,
+        branch: uproot.behaviors.TBranch.TBranch,
+        context: MutableMapping[str, Any],
+        byte_offsets: NDArrayAny,
+        byte_content: NDArrayAny,
+        cursor_offset: int,
+    ) -> None:
         self._model = model
         self._branch = branch
         self._context = context
@@ -1090,11 +1143,11 @@ class ObjectArray:
         self._cursor_offset = cursor_offset
         self._detached_file = self._branch.file.detached
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"ObjectArray({self._model}, {self._branch}, {self._context}, {self._byte_offsets}, {self._byte_content}, {self._cursor_offset})"
 
     @property
-    def model(self):
+    def model(self) -> Any:
         """
         The full Uproot deserialization model for the data
         (:doc:`uproot.model.Model` or :doc:`uproot.containers.AsContainer`).
@@ -1102,28 +1155,28 @@ class ObjectArray:
         return self._model
 
     @property
-    def branch(self):
+    def branch(self) -> uproot.behaviors.TBranch.TBranch:
         """
         The ``TBranch`` from which the data are drawn.
         """
         return self._branch
 
     @property
-    def context(self):
+    def context(self) -> MutableMapping[str, Any]:
         """
         Auxiliary data used in deserialization (dict).
         """
         return self._context
 
     @property
-    def byte_offsets(self):
+    def byte_offsets(self) -> NDArrayAny:
         """
         Index where each entry of the ``byte_content`` starts and stops.
         """
         return self._byte_offsets
 
     @property
-    def byte_content(self):
+    def byte_content(self) -> NDArrayAny:
         """
         Raw but uncompressed data, directly from
         :ref:`uproot.interpretation.Interpretation.basket_array`.
@@ -1131,7 +1184,7 @@ class ObjectArray:
         return self._byte_content
 
     @property
-    def cursor_offset(self):
+    def cursor_offset(self) -> int:
         """
         Correction to the integer keys used in
         :ref:`uproot.source.cursor.Cursor.refs` for objects deserialized by
@@ -1139,7 +1192,7 @@ class ObjectArray:
         """
         return self._cursor_offset
 
-    def to_numpy(self):
+    def to_numpy(self) -> NDArrayAny:
         """
         Convert this ObjectArray into a NumPy ``dtype="O"`` (object) array.
         """
@@ -1148,19 +1201,19 @@ class ObjectArray:
             output[i] = self[i]
         return output
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._byte_offsets) - 1
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: int | slice) -> Any:
         if uproot._util.isint(where):
             # negative and out-of-range indexes, like a list's
-            where = range(len(self))[where]
-            byte_start = self._byte_offsets[where]
-            byte_stop = self._byte_offsets[where + 1]
+            idx = range(len(self))[cast(int, where)]
+            byte_start = self._byte_offsets[idx]
+            byte_stop = self._byte_offsets[idx + 1]
             data = self._byte_content[byte_start:byte_stop]
             chunk = uproot.source.chunk.Chunk.wrap(self._branch.file.source, data)
             cursor = uproot.source.cursor.Cursor(
-                0, origin=-(byte_start + self._cursor_offset)
+                0, origin=-(int(byte_start) + self._cursor_offset)
             )
             return self._model.read(
                 chunk,
@@ -1187,7 +1240,7 @@ class ObjectArray:
         else:
             raise NotImplementedError(repr(where))
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Any]:
         source = self._branch.file.source
         context = self._context
         file = self._branch.file
@@ -1204,7 +1257,7 @@ class ObjectArray:
             byte_start = byte_stop
 
 
-def _strided_object(path, interpretation, data):
+def _strided_object(path: str, interpretation: AsStridedObjects, data: Any) -> Any:
     out = interpretation._model.empty()
     for name, member in interpretation._members:
         p = name
@@ -1231,7 +1284,7 @@ class StridedObjectArray:
     specified :doc:`uproot.interpretation.library.Library`.
     """
 
-    def __init__(self, interpretation, array):
+    def __init__(self, interpretation: AsStridedObjects, array: NDArrayAny) -> None:
         self._interpretation = interpretation
         self._array = array
         if not isinstance(self._array, numpy.ndarray):
@@ -1240,44 +1293,44 @@ class StridedObjectArray:
             )
 
     @property
-    def interpretation(self):
+    def interpretation(self) -> AsStridedObjects:
         """
         The interpretation that produced this array.
         """
         return self._interpretation
 
     @property
-    def array(self):
+    def array(self) -> NDArrayAny:
         """
         Underlying array object, which may be NumPy or another temporary array.
         """
         return self._array
 
     @property
-    def shape(self):
+    def shape(self) -> tuple[int, ...]:
         assert self._array.shape == (len(self), *self._interpretation.inner_shape)
         return self._array.shape
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"StridedObjectArray({self._interpretation}, {self._array})"
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._array)
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: Any) -> Any:
         out = self._array[where]
         if isinstance(out, numpy.void):
             return _strided_object("", self._interpretation, out)
         else:
             return StridedObjectArray(self._interpretation, out)
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Any]:
         for x in self._array:
             if isinstance(x, numpy.void):
                 yield _strided_object("", self._interpretation, x)
             else:
                 yield StridedObjectArray(self._interpretation, x)
 
-    def ndenumerate(self):
+    def ndenumerate(self) -> Iterator[tuple[tuple[int, ...], Any]]:
         for i, x in numpy.ndenumerate(self._array):
             yield i, _strided_object("", self._interpretation, x)

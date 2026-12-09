@@ -20,14 +20,27 @@ from __future__ import annotations
 
 __lazy_modules__ = {"awkward"}
 
+from typing import TYPE_CHECKING, Any, cast
+
 import awkward
 import numpy
 
 import uproot
 
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping
 
-def _dtype_shape(dtype):
-    shape = ()
+    import numpy.typing as npt
+
+    import uproot.behaviors.TBranch
+    import uproot.interpretation.library
+    import uproot.models.TBasket
+    import uproot.reading
+    from uproot._typing import NDArrayAny
+
+
+def _dtype_shape(dtype: numpy.dtype[Any]) -> tuple[numpy.dtype[Any], tuple[int, ...]]:
+    shape: tuple[int, ...] = ()
     while dtype.subdtype is not None:
         dtype, s = dtype.subdtype
         shape = shape + s
@@ -43,19 +56,30 @@ class Numerical(uproot.interpretation.Interpretation):
     * :doc:`uproot.interpretation.numerical.TruncatedNumerical`
     """
 
-    def _wrap_almost_finalized(self, array):
+    if TYPE_CHECKING:
+
+        @property
+        def from_dtype(self) -> numpy.dtype[Any]: ...
+
+        @property
+        def to_dtype(self) -> numpy.dtype[Any]: ...
+
+        @property
+        def itemsize(self) -> int: ...
+
+    def _wrap_almost_finalized(self, array: NDArrayAny) -> NDArrayAny:
         return array
 
     def final_array(
         self,
-        basket_arrays,
-        entry_start,
-        entry_stop,
-        entry_offsets,
-        library,
-        branch,
-        options,
-    ):
+        basket_arrays: dict[int, Any],
+        entry_start: int,
+        entry_stop: int,
+        entry_offsets: list[int],
+        library: uproot.interpretation.library.Library,
+        branch: uproot.behaviors.TBranch.TBranch,
+        options: MutableMapping[str, Any],
+    ) -> Any:
         self.hook_before_final_array(
             basket_arrays=basket_arrays,
             entry_start=entry_start,
@@ -141,14 +165,16 @@ class Numerical(uproot.interpretation.Interpretation):
 
         return output
 
-    def _prepare_output(self, library, length):
+    def _prepare_output(
+        self, library: uproot.interpretation.library.Library, length: int
+    ) -> NDArrayAny:
         """
         Prepare the output array in which the data is stored.
 
         In this default implementation, just create an empty array from the library but specializations might re-use an existing array (ex: :doc:`uproot.interpretation.numerical.AsDtypeInPlace`:)
         """
         output = library.empty((length,), self.to_dtype)
-        return output
+        return cast("NDArrayAny", output)
 
 
 _numpy_byteorder_to_cache_key = {
@@ -189,20 +215,22 @@ class AsDtype(Numerical):
     ``numpy.dtype``.
     """
 
-    def __init__(self, from_dtype, to_dtype=None):
+    def __init__(
+        self, from_dtype: npt.DTypeLike, to_dtype: npt.DTypeLike | None = None
+    ) -> None:
         self._from_dtype = numpy.dtype(from_dtype)
         if to_dtype is None:
             self._to_dtype = self._from_dtype.newbyteorder("=")
         else:
             self._to_dtype = numpy.dtype(to_dtype)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self._to_dtype == self._from_dtype.newbyteorder("="):
             return f"AsDtype({str(self._from_dtype)!r})"
         else:
             return f"AsDtype({str(self._from_dtype)!r}, {str(self._to_dtype)!r})"
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return (
             type(other) is AsDtype
             and self._from_dtype == other._from_dtype
@@ -210,7 +238,7 @@ class AsDtype(Numerical):
         )
 
     @property
-    def from_dtype(self):
+    def from_dtype(self) -> numpy.dtype[Any]:
         """
         Data type to expect of the raw but uncompressed bytes in the
         ``TBasket`` data. Usually big-endian; may include named fields and a
@@ -227,7 +255,7 @@ class AsDtype(Numerical):
         return self._from_dtype
 
     @property
-    def to_dtype(self):
+    def to_dtype(self) -> numpy.dtype[Any]:
         """
         Data type to convert the data into. Usually the native-endian
         equivalent of :ref:`uproot.interpretation.numerical.AsDtype.from_dtype`;
@@ -244,7 +272,7 @@ class AsDtype(Numerical):
         return self._to_dtype
 
     @property
-    def itemsize(self):
+    def itemsize(self) -> int:
         """
         Number of bytes per item of
         :ref:`uproot.interpretation.numerical.AsDtype.from_dtype`.
@@ -255,23 +283,23 @@ class AsDtype(Numerical):
         return self._from_dtype.itemsize
 
     @property
-    def inner_shape(self):
+    def inner_shape(self) -> tuple[int, ...]:
         _, s = _dtype_shape(self._from_dtype)
         return s
 
     @property
-    def numpy_dtype(self):
+    def numpy_dtype(self) -> numpy.dtype[Any]:
         return self._to_dtype
 
     def awkward_form(
         self,
-        file,
-        context=None,
-        index_format="i64",
-        header=False,
-        tobject_header=False,
-        breadcrumbs=(),
-    ):
+        file: uproot.reading.ReadOnlyFile,
+        context: MutableMapping[str, Any] | None = None,
+        index_format: str = "i64",
+        header: bool = False,
+        tobject_header: bool = False,
+        breadcrumbs: tuple[type[Any], ...] = (),
+    ) -> Any:
         context = self._make_context(
             context, index_format, header, tobject_header, breadcrumbs
         )
@@ -282,8 +310,8 @@ class AsDtype(Numerical):
         return out
 
     @property
-    def cache_key(self):
-        def form(dtype, name):
+    def cache_key(self) -> str:
+        def form(dtype: numpy.dtype[Any], name: str) -> str:
             d, s = _dtype_shape(dtype)
             return "{}{}{}({}{})".format(
                 _numpy_byteorder_to_cache_key[d.byteorder],
@@ -319,8 +347,8 @@ class AsDtype(Numerical):
         return f"{type(self).__name__}({from_dtype},{to_dtype})"
 
     @property
-    def typename(self):
-        def form(dtype):
+    def typename(self) -> str:
+        def form(dtype: numpy.dtype[Any]) -> str:
             d, s = _dtype_shape(dtype)
             return _dtype_kind_itemsize_to_typename[d.kind, d.itemsize] + "".join(
                 "[" + str(dim) + "]" for dim in s
@@ -339,15 +367,15 @@ class AsDtype(Numerical):
 
     def basket_array(
         self,
-        data,
-        byte_offsets,
-        basket,
-        branch,
-        context,
-        cursor_offset,
-        library,
-        options,
-    ):
+        data: NDArrayAny,
+        byte_offsets: NDArrayAny | None,
+        basket: uproot.models.TBasket.Model_TBasket,
+        branch: uproot.behaviors.TBranch.TBranch,
+        context: MutableMapping[str, Any],
+        cursor_offset: int,
+        library: uproot.interpretation.library.Library,
+        options: MutableMapping[str, Any],
+    ) -> NDArrayAny:
         self.hook_before_basket_array(
             data=data,
             byte_offsets=byte_offsets,
@@ -383,13 +411,13 @@ in file {branch.file.file_path}"""
 
         return output
 
-    def reshape(self, shape):
+    def reshape(self, shape: tuple[int, ...]) -> None:
         d, _s = _dtype_shape(self._from_dtype)
         self._from_dtype = numpy.dtype((d, shape))
         d, _s = _dtype_shape(self._to_dtype)
         self._to_dtype = numpy.dtype((d, shape))
 
-    def inplace(self, array):
+    def inplace(self, array: NDArrayAny) -> AsDtypeInPlace:
         """
         Returns a AsDtypeInPlace version of self in order to fill the given array in place.
 
@@ -409,12 +437,14 @@ class AsDtypeInPlace(AsDtype):
     filled in-place, rather than creating a new output array.
     """
 
-    def __init__(self, array, from_dtype):
+    def __init__(self, array: NDArrayAny, from_dtype: numpy.dtype[Any]) -> None:
         self._to_fill = array
         self._from_dtype = from_dtype
         self._to_dtype = numpy.dtype(array.dtype)
 
-    def _prepare_output(self, library, length):
+    def _prepare_output(
+        self, library: uproot.interpretation.library.Library, length: int
+    ) -> NDArrayAny:
         """
         Specialized version of _prepare_output : re-use our target array kept in self._to_fill.
         """
@@ -437,11 +467,14 @@ class AsSTLBits(Numerical):
     Interpretation for ``std::bitset``.
     """
 
-    def __init__(self):
+    if TYPE_CHECKING:
+        _num_bytes: int
+
+    def __init__(self) -> None:
         raise NotImplementedError
 
     @property
-    def itemsize(self):
+    def itemsize(self) -> int:
         return self._num_bytes + 4
 
 
@@ -456,29 +489,35 @@ class TruncatedNumerical(Numerical):
     * :doc:`uproot.interpretation.numerical.AsFloat16`
     """
 
+    if TYPE_CHECKING:
+        _low: float
+        _high: float
+        _num_bits: int
+        _to_dims: tuple[int, ...]
+
     @property
-    def low(self):
+    def low(self) -> float:
         """
         Lower bound on the range of real numbers this type can express.
         """
         return self._low
 
     @property
-    def high(self):
+    def high(self) -> float:
         """
         Upper bound on the range of real numbers this type can express.
         """
         return self._high
 
     @property
-    def num_bits(self):
+    def num_bits(self) -> int:
         """
         Number of bytes into which to pack these data.
         """
         return self._num_bits
 
     @property
-    def from_dtype(self):
+    def from_dtype(self) -> numpy.dtype[Any]:
         """
         The ``numpy.dtype`` of the raw but uncompressed data.
 
@@ -492,7 +531,7 @@ class TruncatedNumerical(Numerical):
             return numpy.dtype(">u4")
 
     @property
-    def itemsize(self):
+    def itemsize(self) -> int:
         """
         Number of bytes in
         :ref:`uproot.interpretation.numerical.TruncatedNumerical.from_dtype`.
@@ -500,14 +539,14 @@ class TruncatedNumerical(Numerical):
         return self.from_dtype.itemsize
 
     @property
-    def to_dims(self):
+    def to_dims(self) -> tuple[int, ...]:
         """
         The ``dtype.shape`` of the ``to_dtype``.
         """
         return self._to_dims
 
     @property
-    def is_truncated(self):
+    def is_truncated(self) -> bool:
         """
         If True (:ref:`uproot.interpretation.numerical.TruncatedNumerical.low`
         and :ref:`uproot.interpretation.numerical.TruncatedNumerical.high` are
@@ -515,13 +554,13 @@ class TruncatedNumerical(Numerical):
         """
         return self._low == self._high == 0.0
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         args = [repr(self._low), repr(self._high), repr(self._num_bits)]
         if self._to_dims != ():
             args.append(f"to_dims={self._to_dims!r}")
         return "{}({})".format(type(self).__name__, ", ".join(args))
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return (
             type(self) is type(other)
             and self._low == other._low
@@ -531,24 +570,24 @@ class TruncatedNumerical(Numerical):
         )
 
     @property
-    def numpy_dtype(self):
+    def numpy_dtype(self) -> numpy.dtype[Any]:
         return self.to_dtype
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         return f"{type(self).__name__}({self._low},{self._high},{self._num_bits},{self._to_dims})"
 
     def basket_array(
         self,
-        data,
-        byte_offsets,
-        basket,
-        branch,
-        context,
-        cursor_offset,
-        library,
-        options,
-    ):
+        data: NDArrayAny,
+        byte_offsets: NDArrayAny | None,
+        basket: uproot.models.TBasket.Model_TBasket,
+        branch: uproot.behaviors.TBranch.TBranch,
+        context: MutableMapping[str, Any],
+        cursor_offset: int,
+        library: uproot.interpretation.library.Library,
+        options: MutableMapping[str, Any],
+    ) -> NDArrayAny:
         self.hook_before_basket_array(
             data=data,
             byte_offsets=byte_offsets,
@@ -607,7 +646,7 @@ in file {branch.file.file_path}"""
             options=options,
         )
 
-        return output
+        return cast("NDArrayAny", output)
 
 
 class AsDouble32(TruncatedNumerical):
@@ -622,7 +661,13 @@ class AsDouble32(TruncatedNumerical):
     Interpretation for ROOT's ``Double32_t`` type.
     """
 
-    def __init__(self, low, high, num_bits, to_dims=()):
+    def __init__(
+        self,
+        low: float,
+        high: float,
+        num_bits: int,
+        to_dims: tuple[int, ...] = (),
+    ) -> None:
         self._low = low
         self._high = high
         self._num_bits = num_bits
@@ -634,7 +679,7 @@ class AsDouble32(TruncatedNumerical):
             raise ValueError(f"high ({high}) must be strictly greater than low ({low})")
 
     @property
-    def to_dtype(self):
+    def to_dtype(self) -> numpy.dtype[Any]:
         """
         The ``numpy.dtype`` of the output array.
 
@@ -646,18 +691,18 @@ class AsDouble32(TruncatedNumerical):
         return numpy.dtype((numpy.float64, self.to_dims))
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         return "Double32_t" + "".join("[" + str(dim) + "]" for dim in self._to_dims)
 
     def awkward_form(
         self,
-        file,
-        context=None,
-        index_format="i64",
-        header=False,
-        tobject_header=False,
-        breadcrumbs=(),
-    ):
+        file: uproot.reading.ReadOnlyFile,
+        context: MutableMapping[str, Any] | None = None,
+        index_format: str = "i64",
+        header: bool = False,
+        tobject_header: bool = False,
+        breadcrumbs: tuple[type[Any], ...] = (),
+    ) -> Any:
         context = self._make_context(
             context, index_format, header, tobject_header, breadcrumbs
         )
@@ -679,7 +724,13 @@ class AsFloat16(TruncatedNumerical):
     Interpretation for ROOT's ``Float16_t`` type.
     """
 
-    def __init__(self, low, high, num_bits, to_dims=()):
+    def __init__(
+        self,
+        low: float,
+        high: float,
+        num_bits: int,
+        to_dims: tuple[int, ...] = (),
+    ) -> None:
         self._low = low
         self._high = high
         self._num_bits = num_bits
@@ -691,7 +742,7 @@ class AsFloat16(TruncatedNumerical):
             raise ValueError(f"high ({high}) must be strictly greater than low ({low})")
 
     @property
-    def to_dtype(self):
+    def to_dtype(self) -> numpy.dtype[Any]:
         """
         The ``numpy.dtype`` of the output array.
 
@@ -703,18 +754,18 @@ class AsFloat16(TruncatedNumerical):
         return numpy.dtype((numpy.float32, self.to_dims))
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         return "Float16_t" + "".join("[" + str(dim) + "]" for dim in self._to_dims)
 
     def awkward_form(
         self,
-        file,
-        context=None,
-        index_format="i64",
-        header=False,
-        tobject_header=False,
-        breadcrumbs=(),
-    ):
+        file: uproot.reading.ReadOnlyFile,
+        context: MutableMapping[str, Any] | None = None,
+        index_format: str = "i64",
+        header: bool = False,
+        tobject_header: bool = False,
+        breadcrumbs: tuple[type[Any], ...] = (),
+    ) -> Any:
         context = self._make_context(
             context, index_format, header, tobject_header, breadcrumbs
         )
