@@ -9,12 +9,18 @@ functions.
 
 from __future__ import annotations
 
+__lazy_modules__ = {"typing"}
+
 import struct
+import typing
 
 import numpy
 
 import uproot
 import uproot.models.TH
+
+if typing.TYPE_CHECKING:
+    from collections.abc import MutableMapping
 
 _tbranch10_format1 = struct.Struct(">iiiiqiIiqqq")
 _tbranch10_dtype1 = numpy.dtype(">i4")
@@ -42,7 +48,13 @@ class Model_TBranch_v10(uproot.behaviors.TBranch.TBranch, uproot.model.Versioned
 
     behaviors = (uproot.behaviors.TBranch.TBranch,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -101,7 +113,7 @@ in file {self.file.file_path}"""
             self._members["fBaskets"] = file.class_named("TObjArray").read(
                 chunk, cursor, context, file, self._file, self.concrete
             )
-        tmp = _tbranch10_dtype1
+        tmp: numpy.dtype[typing.Any] = _tbranch10_dtype1
         if context.get("speedbump", True):
             cursor.skip(1)
         self._members["fBasketBytes"] = cursor.array(
@@ -127,7 +139,7 @@ in file {self.file.file_path}"""
             )
 
     @property
-    def member_names(self):
+    def member_names(self) -> list[str]:  # type: ignore[override]
         out = [
             "fCompress",
             "fBasketSize",
@@ -148,13 +160,13 @@ in file {self.file.file_path}"""
             "fBasketSeek",
             "fFileName",
         ]
-        if self._file.options["minimal_ttree_metadata"]:
+        if self.file.options["minimal_ttree_metadata"]:
             out.remove("fBaskets")
             out.remove("fFileName")
         return out
 
     base_names_versions = [("TNamed", 1), ("TAttFill", 1)]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
 
@@ -171,7 +183,13 @@ class Model_TBranch_v11(uproot.behaviors.TBranch.TBranch, uproot.model.Versioned
 
     behaviors = (uproot.behaviors.TBranch.TBranch,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -231,7 +249,7 @@ in file {self.file.file_path}"""
             self._members["fBaskets"] = file.class_named("TObjArray").read(
                 chunk, cursor, context, file, self._file, self.concrete
             )
-        tmp = _tbranch11_dtype1
+        tmp: numpy.dtype[typing.Any] = _tbranch11_dtype1
         if context.get("speedbump", True):
             cursor.skip(1)
         self._members["fBasketBytes"] = cursor.array(
@@ -257,7 +275,7 @@ in file {self.file.file_path}"""
             )
 
     @property
-    def member_names(self):
+    def member_names(self) -> list[str]:  # type: ignore[override]
         out = [
             "fCompress",
             "fBasketSize",
@@ -279,13 +297,13 @@ in file {self.file.file_path}"""
             "fBasketSeek",
             "fFileName",
         ]
-        if self._file.options["minimal_ttree_metadata"]:
+        if self.file.options["minimal_ttree_metadata"]:
             out.remove("fBaskets")
             out.remove("fFileName")
         return out
 
     base_names_versions = [("TNamed", 1), ("TAttFill", 1)]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
 
@@ -302,7 +320,13 @@ class Model_TBranch_v12(uproot.behaviors.TBranch.TBranch, uproot.model.Versioned
 
     behaviors = (uproot.behaviors.TBranch.TBranch,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -362,7 +386,7 @@ in file {self.file.file_path}"""
             self._members["fBaskets"] = file.class_named("TObjArray").read(
                 chunk, cursor, context, file, self._file, self.concrete
             )
-        tmp = _tbranch12_dtype1
+        tmp: numpy.dtype[typing.Any] = _tbranch12_dtype1
         if context.get("speedbump", True):
             cursor.skip(1)
         self._members["fBasketBytes"] = cursor.array(
@@ -388,7 +412,7 @@ in file {self.file.file_path}"""
             )
 
     @property
-    def member_names(self):
+    def member_names(self) -> list[str]:  # type: ignore[override]
         out = [
             "fCompress",
             "fBasketSize",
@@ -410,13 +434,13 @@ in file {self.file.file_path}"""
             "fBasketSeek",
             "fFileName",
         ]
-        if self._file.options["minimal_ttree_metadata"]:
+        if self.file.options["minimal_ttree_metadata"]:
             out.remove("fBaskets")
             out.remove("fFileName")
         return out
 
     base_names_versions = [("TNamed", 1), ("TAttFill", 1)]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
 
@@ -434,7 +458,13 @@ class Model_TBranch_v13(uproot.behaviors.TBranch.TBranch, uproot.model.Versioned
 
     behaviors = (uproot.behaviors.TBranch.TBranch,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -499,7 +529,7 @@ in file {self.file.file_path}"""
             self._members["fBaskets"] = file.class_named("TObjArray").read(
                 chunk, cursor, context, file, self._file, self.concrete
             )
-        tmp = _tbranch13_dtype1
+        tmp: numpy.dtype[typing.Any] = _tbranch13_dtype1
         if context.get("speedbump", True):
             cursor.skip(1)
         self._members["fBasketBytes"] = cursor.array(
@@ -525,7 +555,7 @@ in file {self.file.file_path}"""
             )
 
     @property
-    def member_names(self):
+    def member_names(self) -> list[str]:  # type: ignore[override]
         out = [
             "fCompress",
             "fBasketSize",
@@ -548,13 +578,13 @@ in file {self.file.file_path}"""
             "fBasketSeek",
             "fFileName",
         ]
-        if self._file.options["minimal_ttree_metadata"]:
+        if self.file.options["minimal_ttree_metadata"]:
             out.remove("fBaskets")
             out.remove("fFileName")
         return out
 
     base_names_versions = [("TNamed", 1), ("TAttFill", 2)]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
     class_rawstreamers = (
@@ -595,7 +625,13 @@ class Model_TBranchElement_v8(
 
     behaviors = (uproot.behaviors.TBranch.TBranch,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -653,7 +689,7 @@ in file {self.file.file_path}"""
         "fBranchCount",
         "fBranchCount2",
     ]
-    class_flags = {"has_read_object_any": True}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {"has_read_object_any": True}
     class_code = None
 
 
@@ -669,7 +705,13 @@ class Model_TBranchElement_v9(
 
     behaviors = (uproot.behaviors.TBranch.TBranch,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -727,7 +769,7 @@ in file {self.file.file_path}"""
         "fBranchCount",
         "fBranchCount2",
     ]
-    class_flags = {"has_read_object_any": True}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {"has_read_object_any": True}
     class_code = None
 
 
@@ -743,7 +785,13 @@ class Model_TBranchElement_v10(
 
     behaviors = (uproot.behaviors.TBranch.TBranch,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -801,7 +849,7 @@ in file {self.file.file_path}"""
         "fBranchCount",
         "fBranchCount2",
     ]
-    class_flags = {"has_read_object_any": True}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {"has_read_object_any": True}
     class_code = None
 
 
@@ -826,7 +874,13 @@ class Model_TBranchObject_v1(
 
     behaviors = (uproot.behaviors.TBranch.TBranch,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -851,7 +905,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TBranch", 13)]
     member_names = ["fClassName"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
 
 class Model_TBranchObject(uproot.model.DispatchByVersion):

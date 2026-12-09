@@ -9,12 +9,20 @@ from __future__ import annotations
 __lazy_modules__ = {"awkward", "numpy"}
 
 import struct
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import awkward
 import numpy
 
 import uproot
 import uproot.behaviors.TDatime
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, MutableMapping
+
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
 
 _tdatime_format1 = struct.Struct(">I")
 
@@ -24,10 +32,21 @@ class Model_TDatime(uproot.behaviors.TDatime.TDatime, uproot.model.Model):
     A versionless :doc:`uproot.model.Model` for ``TDatime``.
     """
 
-    def read_numbytes_version(self, chunk, cursor, context):
+    def read_numbytes_version(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> None:
         pass
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         forth_obj = uproot._awkwardforth.get_forth_obj(context)
         if forth_obj is not None:
             key = uproot._awkwardforth.get_first_key_number(context)
@@ -53,9 +72,14 @@ class Model_TDatime(uproot.behaviors.TDatime.TDatime, uproot.model.Model):
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
-        members = [(None, None)]
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[Any], ...] = (),
+        original: Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
+        members: list[tuple[Any, Any]] = [(None, None)]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -65,7 +89,9 @@ class Model_TDatime(uproot.behaviors.TDatime.TDatime, uproot.model.Model):
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls, file: uproot.reading.ReadOnlyFile, context: Mapping[str, Any]
+    ) -> Any:
         contents = {}
         if context["header"]:
             contents["@num_bytes"] = uproot._util.awkward_form(
@@ -83,9 +109,9 @@ class Model_TDatime(uproot.behaviors.TDatime.TDatime, uproot.model.Model):
             parameters={"__record__": "TDatime"},
         )
 
-    base_names_versions = []
-    member_names = ["fDatime"]
-    class_flags = {}
+    base_names_versions: ClassVar[list[tuple[str, int]]] = []
+    member_names: ClassVar[list[str]] = ["fDatime"]
+    class_flags: ClassVar[dict[str, Any]] = {}
     class_code = None
 
 

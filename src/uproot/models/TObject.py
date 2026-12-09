@@ -9,11 +9,19 @@ from __future__ import annotations
 __lazy_modules__ = {"awkward", "numpy"}
 
 import struct
+from typing import TYPE_CHECKING, Any, Self
 
 import awkward
 import numpy
 
 import uproot
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, MutableMapping
+
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
 
 _tobject_format1 = struct.Struct(">h")
 _tobject_format2 = struct.Struct(">II")
@@ -24,10 +32,21 @@ class Model_TObject(uproot.model.Model):
     A versionless :doc:`uproot.model.Model` for ``TObject``.
     """
 
-    def read_numbytes_version(self, chunk, cursor, context):
+    def read_numbytes_version(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> None:
         pass
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         forth_obj = uproot._awkwardforth.get_forth_obj(context)
         start_index = cursor._index
 
@@ -61,7 +80,9 @@ in file {self.file.file_path}"""
 
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self, out: list[bytes], header: bool, name: str | None, tobject_flags: int
+    ) -> None:
         out.append(
             b"\x00\x01"
             + _tobject_format2.pack(self.member("@fUniqueID"), tobject_flags)
@@ -69,9 +90,14 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
-        members = [(None, None)]
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[Any], ...] = (),
+        original: Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
+        members: list[tuple[Any, Any]] = [(None, None)]
         if tobject_header:
             members.append(("@instance_version", numpy.dtype(">u2")))
             members.append(("@num_bytes", numpy.dtype(">u4")))
@@ -83,7 +109,9 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls, file: uproot.reading.ReadOnlyFile, context: Mapping[str, Any]
+    ) -> Any:
         contents = {}
         if context["tobject_header"]:
             contents["@instance_version"] = uproot._util.awkward_form(
@@ -107,12 +135,12 @@ in file {self.file.file_path}"""
             parameters={"__record__": "TObject"},
         )
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<TObject {} {} at 0x{:012x}>".format(
             self.member("@fUniqueID"), self.member("@fBits"), id(self)
         )
 
-    def tojson(self):
+    def tojson(self) -> dict[str, Any]:
         return {
             "_typename": self.classname,
             "fUniqueID": self.member("@fUniqueID"),
@@ -120,7 +148,7 @@ in file {self.file.file_path}"""
         }
 
     @classmethod
-    def empty(cls):
+    def empty(cls) -> Self:
         self = super().empty()
         self._members["@fUniqueID"] = 0
         self._members["@fBits"] = 0

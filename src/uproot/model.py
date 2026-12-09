@@ -26,8 +26,8 @@ import re
 import sys
 import threading
 import weakref
-from collections.abc import Mapping, MutableMapping
-from typing import TYPE_CHECKING, Any, Self, overload
+from collections.abc import Mapping, MutableMapping, Sequence
+from typing import TYPE_CHECKING, Any, ClassVar, Self, overload
 
 import numpy
 
@@ -440,11 +440,11 @@ class Model:
     :ref:`uproot.model.Model.bases`.
     """
 
-    base_names_versions: list[tuple[str, int | str]] = []
-    member_names: list[str] = []
-    class_flags: dict[str, Any] = {}
+    base_names_versions: ClassVar[Sequence[tuple[str, int | str]]] = ()
+    member_names: ClassVar[Sequence[str]] = ()
+    class_flags: ClassVar[dict[str, Any]] = {}
     class_streamer: uproot.streamers.Model_TStreamerInfo | None = None
-    class_rawstreamers: tuple[Any, ...] = ()
+    class_rawstreamers: ClassVar[tuple[Any, ...] | None] = ()
     writable: bool = False
     _deeply_writable: bool = False
     behaviors: tuple[type[Any], ...] = ()
@@ -523,13 +523,13 @@ class Model:
         return self._cursor
 
     @property
-    def file(self) -> uproot.reading.CommonFileMethods | None:
+    def file(self) -> uproot.reading.CommonFileMethods:
         """
         A :doc:`uproot.reading.ReadOnlyFile`, which may be open and readable,
         or a :doc:`uproot.reading.DetachedFile`, which only contains
         information about the original file (not an open file handle).
         """
-        return self._file
+        return self._file  # type: ignore[return-value]
 
     def close(self) -> None:
         """
@@ -798,7 +798,7 @@ class Model:
             classname_decode(cls.__name__)[0]
         )
 
-    def tojson(self) -> dict[str, Any]:
+    def tojson(self) -> Any:
         """
         Serializes this object in its ROOT JSON form (as Python lists and dicts,
         which can be passed to ``json.dump`` or ``json.dumps``).

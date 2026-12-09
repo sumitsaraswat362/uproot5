@@ -6,14 +6,18 @@ This module defines versioned models for ``TAttLine``, ``TAttFill``, and ``TAttM
 
 from __future__ import annotations
 
-__lazy_modules__ = {"awkward", "numpy"}
+__lazy_modules__ = {"awkward", "numpy", "typing"}
 
 import struct
+import typing
 
 import awkward
 import numpy
 
 import uproot
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping, MutableMapping
 
 _tattline1_format1 = struct.Struct(">hhh")
 
@@ -23,7 +27,13 @@ class Model_TAttLine_v1(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TAttLine`` version 1.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -39,9 +49,16 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
-        members = [(None, None)]
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -53,7 +70,11 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         contents = {}
         if context["header"]:
             contents["@num_bytes"] = uproot._util.awkward_form(
@@ -77,9 +98,9 @@ in file {self.file.file_path}"""
             parameters={"__record__": "TAttLine"},
         )
 
-    base_names_versions = []
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
     member_names = ["fLineColor", "fLineStyle", "fLineWidth"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
 
@@ -88,7 +109,13 @@ class Model_TAttLine_v2(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TAttLine`` version 2.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -104,9 +131,16 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
-        members = [(None, None)]
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -118,7 +152,11 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         contents = {}
         if context["header"]:
             contents["@num_bytes"] = uproot._util.awkward_form(
@@ -144,7 +182,13 @@ in file {self.file.file_path}"""
 
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, None, tobject_flags)
@@ -160,9 +204,9 @@ in file {self.file.file_path}"""
             version = 2
             out.insert(where, uproot.serialization.numbytes_version(num_bytes, version))
 
-    base_names_versions = []
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
     member_names = ["fLineColor", "fLineStyle", "fLineWidth"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
 
@@ -183,7 +227,13 @@ class Model_TAttFill_v1(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TAttFill`` version 1.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -197,9 +247,16 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
-        members = [(None, None)]
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -210,7 +267,11 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         contents = {}
         if context["header"]:
             contents["@num_bytes"] = uproot._util.awkward_form(
@@ -231,9 +292,9 @@ in file {self.file.file_path}"""
             parameters={"__record__": "TAttFill"},
         )
 
-    base_names_versions = []
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
     member_names = ["fFillColor", "fFillStyle"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
 
@@ -242,7 +303,13 @@ class Model_TAttFill_v2(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TAttFill`` version 2.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -256,9 +323,16 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
-        members = [(None, None)]
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -269,7 +343,11 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         contents = {}
         if context["header"]:
             contents["@num_bytes"] = uproot._util.awkward_form(
@@ -292,7 +370,13 @@ in file {self.file.file_path}"""
 
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, None, tobject_flags)
@@ -307,9 +391,9 @@ in file {self.file.file_path}"""
             version = 2
             out.insert(where, uproot.serialization.numbytes_version(num_bytes, version))
 
-    base_names_versions = []
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
     member_names = ["fFillColor", "fFillStyle"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
 
@@ -329,7 +413,13 @@ class Model_TAttMarker_v2(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TAttMarker`` version 2.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -345,9 +435,16 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
-        members = [(None, None)]
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -359,7 +456,11 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         contents = {}
         if context["header"]:
             contents["@num_bytes"] = uproot._util.awkward_form(
@@ -385,7 +486,13 @@ in file {self.file.file_path}"""
 
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, None, tobject_flags)
@@ -401,9 +508,9 @@ in file {self.file.file_path}"""
             version = 2
             out.insert(where, uproot.serialization.numbytes_version(num_bytes, version))
 
-    base_names_versions = []
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
     member_names = ["fMarkerColor", "fMarkerStyle", "fMarkerSize"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
 
@@ -420,7 +527,13 @@ class Model_TAttAxis_v4(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TAttAxis`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -442,7 +555,14 @@ in file {self.file.file_path}"""
             self._members["fTitleFont"],
         ) = cursor.fields(chunk, self._format0, context)
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._members["fNdivisions"] = cursor.field(
                 chunk, self._format_memberwise0, context
@@ -490,14 +610,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -517,14 +644,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -585,7 +716,7 @@ in file {self.file.file_path}"""
     _format_memberwise8 = struct.Struct(">f")
     _format_memberwise9 = struct.Struct(">h")
     _format_memberwise10 = struct.Struct(">h")
-    base_names_versions = []
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
     member_names = [
         "fNdivisions",
         "fAxisColor",
@@ -599,11 +730,17 @@ in file {self.file.file_path}"""
         "fTitleColor",
         "fTitleFont",
     ]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, None, tobject_flags)
@@ -641,7 +778,13 @@ class Model_TAtt3D_v1(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TAtt3D`` version 1.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -650,19 +793,33 @@ class Model_TAtt3D_v1(uproot.model.VersionedModel):
 in file {self.file.file_path}"""
             )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         pass
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -671,14 +828,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -696,13 +857,19 @@ in file {self.file.file_path}"""
             parameters={"__record__": "TAtt3D"},
         )
 
-    base_names_versions = []
-    member_names = []
-    class_flags = {}
+    base_names_versions: typing.ClassVar[list[tuple[str, int]]] = []
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, None, tobject_flags)

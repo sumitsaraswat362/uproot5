@@ -6,9 +6,15 @@ This module defines versioned models for ``TLeaf`` and its subclasses.
 
 from __future__ import annotations
 
+__lazy_modules__ = {"typing"}
+
 import struct
+import typing
 
 import uproot
+
+if typing.TYPE_CHECKING:
+    from collections.abc import MutableMapping
 
 _tleaf2_format0 = struct.Struct(">iii??")
 
@@ -25,7 +31,13 @@ class Model_TLeaf_v2(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TLeaf`` version 2.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -92,7 +104,13 @@ class Model_TLeafO_v1(uproot.model.VersionedModel):
     (``numpy.bool_``).
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -117,7 +135,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TLeaf", 2)]
     member_names = ["fMinimum", "fMaximum"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
     class_rawstreamers = (
@@ -151,7 +169,13 @@ class Model_TLeafB_v1(uproot.model.VersionedModel):
     (``numpy.int8``).
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -176,7 +200,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TLeaf", 2)]
     member_names = ["fMinimum", "fMaximum"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
     class_rawstreamers = (
@@ -210,7 +234,13 @@ class Model_TLeafS_v1(uproot.model.VersionedModel):
     (``numpy.int16``).
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -235,7 +265,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TLeaf", 2)]
     member_names = ["fMinimum", "fMaximum"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
     class_rawstreamers = (
@@ -269,7 +299,13 @@ class Model_TLeafI_v1(uproot.model.VersionedModel):
     (``numpy.int32``).
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -294,7 +330,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TLeaf", 2)]
     member_names = ["fMinimum", "fMaximum"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
     class_rawstreamers = (
@@ -328,7 +364,13 @@ class Model_TLeafG_v1(uproot.model.VersionedModel):
     (``numpy.int64``).
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -353,7 +395,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TLeaf", 2)]
     member_names = ["fMinimum", "fMaximum"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
     class_rawstreamers = None
 
@@ -375,7 +417,13 @@ class Model_TLeafL_v1(uproot.model.VersionedModel):
     (``numpy.int64``).
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -400,7 +448,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TLeaf", 2)]
     member_names = ["fMinimum", "fMaximum"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
     class_rawstreamers = (
@@ -434,7 +482,13 @@ class Model_TLeafF_v1(uproot.model.VersionedModel):
     (``numpy.float32``).
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -459,7 +513,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TLeaf", 2)]
     member_names = ["fMinimum", "fMaximum"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
     class_rawstreamers = (
@@ -493,7 +547,13 @@ class Model_TLeafD_v1(uproot.model.VersionedModel):
     (``numpy.float64``).
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -518,7 +578,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TLeaf", 2)]
     member_names = ["fMinimum", "fMaximum"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
     class_rawstreamers = (
@@ -552,7 +612,13 @@ class Model_TLeafC_v1(uproot.model.VersionedModel):
     (variable-length strings).
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -577,7 +643,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TLeaf", 2)]
     member_names = ["fMinimum", "fMaximum"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
     class_rawstreamers = (
@@ -609,7 +675,13 @@ class Model_TLeafF16_v1(uproot.model.VersionedModel):
     (ROOT's ``Float16_t``).
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -633,7 +705,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TLeaf", 2)]
     member_names = ["fMinimum", "fMaximum"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
 
 class Model_TLeafF16(uproot.model.DispatchByVersion):
@@ -651,7 +723,13 @@ class Model_TLeafD32_v1(uproot.model.VersionedModel):
     (ROOT's ``Double32_t``).
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -675,7 +753,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TLeaf", 2)]
     member_names = ["fMinimum", "fMaximum"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
 
 class Model_TLeafD32(uproot.model.DispatchByVersion):
@@ -696,7 +774,13 @@ class Model_TLeafElement_v1(uproot.model.VersionedModel):
     (arbitrary objects, associated with ``TBranchElement``).
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -721,7 +805,7 @@ in file {self.file.file_path}"""
 
     base_names_versions = [("TLeaf", 2)]
     member_names = ["fID", "fType"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
     class_code = None
 
 

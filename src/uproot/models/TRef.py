@@ -10,11 +10,20 @@ __lazy_modules__ = {"awkward"}
 
 import struct
 from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, cast
 
 import awkward
 import numpy
 
 import uproot
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, MutableMapping
+
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
+    from uproot._typing import NDArrayAny
 
 _tref_format1 = struct.Struct(">xxIxxxxxx")
 
@@ -30,16 +39,27 @@ class Model_TRef(uproot.model.Model):
     """
 
     @property
-    def ref(self):
+    def ref(self) -> int:
         """
         The reference number as an integer.
         """
-        return self._members["ref"]
+        return cast(int, self._members["ref"])
 
-    def read_numbytes_version(self, chunk, cursor, context):
+    def read_numbytes_version(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> None:
         pass
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if self.is_memberwise:  # pragma: no cover  (always False: no header read)
             raise NotImplementedError(
                 f"""memberwise serialization of {type(self).__name__}
@@ -47,14 +67,19 @@ in file {self.file.file_path}"""
             )
         self._members["ref"] = cursor.field(chunk, _tref_format1, context)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<TRef {self.ref}>"
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
-        members = [(None, None)]
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[Any], ...] = (),
+        original: Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
+        members: list[tuple[Any, Any]] = [(None, None)]
         members.append(("@pidf", numpy.dtype(">u2")))
         members.append(("ref", numpy.dtype(">u4")))
         members.append(("@other1", numpy.dtype(">u2")))
@@ -65,7 +90,9 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls, file: uproot.reading.ReadOnlyFile, context: Mapping[str, Any]
+    ) -> Any:
         contents = {}
         if context["tobject_header"]:
             contents["@pidf"] = uproot._util.awkward_form(
@@ -91,35 +118,44 @@ _trefarray_format1 = struct.Struct(">i")
 _trefarray_dtype = numpy.dtype(">i4")
 
 
-class Model_TRefArray(uproot.model.Model, Sequence):
+class Model_TRefArray(uproot.model.Model, Sequence[Any]):
     """
     A versionless :doc:`uproot.model.Model` for ``TRefArray``.
 
     This also satisfies Python's abstract ``Sequence`` protocol.
     """
 
+    if TYPE_CHECKING:
+        _data: NDArrayAny
+
     @property
-    def refs(self):
+    def refs(self) -> NDArrayAny:
         """
         The reference number as a ``numpy.ndarray`` of ``dtype(">i4")``.
         """
         return self._data
 
     @property
-    def nbytes(self):
+    def nbytes(self) -> int:
         """
         The number of bytes in :ref:`uproot.models.TRef.Model_TRefArray.refs`.
         """
-        return self._data.nbytes
+        return int(self._data.nbytes)
 
     @property
-    def name(self):
+    def name(self) -> str:
         """
         The name of this TRefArray.
         """
-        return self._members["fName"]
+        return cast(str, self._members["fName"])
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         forth_obj = uproot._awkwardforth.get_forth_obj(context)
         if self.is_memberwise:
             raise NotImplementedError(
@@ -199,13 +235,13 @@ in file {self.file.file_path}"""
             chunk, self._members["fSize"], _trefarray_dtype, context
         )
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: Any) -> Any:
         return self._data[where]
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._data)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self.class_version is None:
             version = ""
         else:
@@ -215,7 +251,7 @@ in file {self.file.file_path}"""
             version,
             numpy.array2string(
                 self._data,
-                max_line_width=numpy.inf,
+                max_line_width=cast(Any, numpy.inf),
                 separator=", ",
                 formatter={"float": lambda x: f"{x:g}"},
                 threshold=6,
@@ -224,11 +260,13 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls, file: uproot.reading.ReadOnlyFile, context: Mapping[str, Any]
+    ) -> Any:
         contents = {}
         contents["fName"] = uproot.containers.AsString(
             False, typename="TString"
-        ).awkward_form(file, context)
+        ).awkward_form(file, dict(context))
         contents["fSize"] = uproot._util.awkward_form(numpy.dtype("i4"), file, context)
         contents["refs"] = awkward.forms.ListOffsetForm(
             context["index_format"],

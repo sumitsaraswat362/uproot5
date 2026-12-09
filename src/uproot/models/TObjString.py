@@ -8,10 +8,19 @@ from __future__ import annotations
 
 __lazy_modules__ = {"awkward", "uproot.serialization"}
 
+from typing import TYPE_CHECKING, Any
+
 import awkward
 
 import uproot
 import uproot.serialization
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, MutableMapping
+
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
 
 
 class Model_TObjString(uproot.model.Model, str):
@@ -20,6 +29,9 @@ class Model_TObjString(uproot.model.Model, str):
 
     This is also a Python ``str`` (string).
     """
+
+    if TYPE_CHECKING:
+        _data: str
 
     class_rawstreamers = (
         (
@@ -31,7 +43,13 @@ class Model_TObjString(uproot.model.Model, str):
     )
     writable = True
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -52,7 +70,13 @@ in file {self.file.file_path}"""
         )
         self._data = cursor.string(chunk, context)
 
-    def postprocess(self, chunk, cursor, context, file):
+    def postprocess(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> Model_TObjString:
         out = Model_TObjString(self._data)
         out._cursor = self._cursor
         out._file = self._file
@@ -64,16 +88,18 @@ in file {self.file.file_path}"""
         return out
 
     @property
-    def fTitle(self):
+    def fTitle(self) -> str:
         return "Collectable string class"
 
-    def tojson(self):
-        out = self._bases[0].tojson()  # TObject
+    def tojson(self) -> dict[str, Any]:
+        out: dict[str, Any] = self._bases[0].tojson()  # TObject
         out["_typename"] = self.classname
         out["fString"] = str(self)
         return out
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self, out: list[bytes], header: bool, name: str | None, tobject_flags: int
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, name, tobject_flags | uproot.const.kNotDeleted)
@@ -83,7 +109,7 @@ in file {self.file.file_path}"""
             version = 1
             out.insert(where, uproot.serialization.numbytes_version(num_bytes, version))
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self.class_version is None:
             version = ""
         else:
@@ -91,7 +117,9 @@ in file {self.file.file_path}"""
         return f"<{self.classname}{version} {str.__repr__(self)} at 0x{id(self):012x}>"
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls, file: uproot.reading.ReadOnlyFile, context: Mapping[str, Any]
+    ) -> Any:
         return awkward.forms.ListOffsetForm(
             context["index_format"],
             awkward.forms.NumpyForm("uint8", parameters={"__array__": "char"}),

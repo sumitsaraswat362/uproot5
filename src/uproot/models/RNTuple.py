@@ -22,7 +22,7 @@ import struct
 import sys
 from collections import Counter, defaultdict
 from itertools import groupby
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast, overload
 
 import awkward as ak
 import numpy
@@ -32,6 +32,11 @@ import uproot
 import uproot.behaviors.RNTuple
 import uproot.const
 from uproot.source.cufile_interface import CuFileSource
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, MutableMapping, Sequence
+
+    import pandas
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#anchor-schema
 _rntuple_anchor_format = struct.Struct(">HHHHQQQQQQQ")
@@ -83,19 +88,23 @@ compression_settings_dict = {
 }
 
 
-def _from_zigzag(n):
+def _from_zigzag(n: numpy.ndarray[Any, Any]) -> numpy.ndarray[Any, Any]:
     u = n.view(numpy.dtype(f"uint{n.dtype.itemsize * 8}"))
     return ((u >> 1) ^ -(u & 1)).view(n.dtype)
 
 
-def _envelop_header(chunk, cursor, context):
+def _envelop_header(
+    chunk: uproot.source.chunk.Chunk,
+    cursor: uproot.source.cursor.Cursor,
+    context: MutableMapping[str, Any],
+) -> dict[str, Any]:
     env_data = cursor.field(chunk, _rntuple_env_header_format, context)
     env_type_id = uproot.const.RNTupleEnvelopeType(env_data & 0xFFFF)
     env_length = env_data >> 16
     return {"env_type_id": env_type_id, "env_length": env_length}
 
 
-def _is_tuple_names(names):
+def _is_tuple_names(names: Sequence[str]) -> bool:
     """
     Whether the field names ``names`` are those of a tuple: ``_0``, ``_1``, ... in order. Other
     ``_N`` names would not match the indices of the tuple.
@@ -103,7 +112,7 @@ def _is_tuple_names(names):
     return len(names) > 0 and all(name == f"_{i}" for i, name in enumerate(names))
 
 
-def _key_prefixes(keys):
+def _key_prefixes(keys: Iterable[str]) -> set[str]:
     """
     Returns the set of ``keys`` together with every prefix of a key that ends just
     before a ``.``, so that ``path in _key_prefixes(keys)`` gives the same answer as
@@ -127,7 +136,13 @@ class Model_ROOT_3a3a_RNTuple(uproot.behaviors.RNTuple.RNTuple, uproot.model.Mod
     A versionless :doc:`uproot.model.Model` for ``ROOT::RNTuple``.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -159,40 +174,44 @@ in file {self.file.file_path}"""
             chunk, _rntuple_anchor_checksum_format, context
         )
         assert self._anchor_checksum == xxhash.xxh3_64_intdigest(
-            chunk.raw_data[
-                -_rntuple_anchor_format.size
-                - _rntuple_anchor_checksum_format.size : -_rntuple_anchor_checksum_format.size
-            ]
+            cast(
+                bytes,
+                chunk.raw_data[
+                    -_rntuple_anchor_format.size
+                    - _rntuple_anchor_checksum_format.size : -_rntuple_anchor_checksum_format.size
+                ],
+            )
         ), "Anchor checksum does not match! File is corrupted or incompatible."
         cursor.skip(-_rntuple_anchor_checksum_format.size)
 
         self._header_chunk_ready = False
         self._footer_chunk_ready = False
-        self._header, self._footer = None, None
+        self._header: MetaData | None = None
+        self._footer: MetaData | None = None
 
-        self._field_records = None
-        self._field_names = None
-        self._is_tuple = None
-        self._tuple_field_ids_ = None
-        self._column_records = None
-        self._alias_column_records = None
-        self._related_ids_ = None
-        self._column_records_dict_ = None
-        self._field_metadata_cache = {}
+        self._field_records: list[MetaData] | None = None
+        self._field_names: list[str] | None = None
+        self._is_tuple: bool | None = None
+        self._tuple_field_ids_: set[int] | None = None
+        self._column_records: list[MetaData] | None = None
+        self._alias_column_records: list[MetaData] | None = None
+        self._related_ids_: dict[int, list[int]] | None = None
+        self._column_records_dict_: dict[int, list[MetaData]] | None = None
+        self._field_metadata_cache: dict[int, FieldClusterMetadata] = {}
         self._num_entries = None
         self._length = None
 
-        self._page_list_envelopes = []
-        self._cluster_summaries = None
-        self._page_link_list = None
+        self._page_list_envelopes: list[MetaData] = []
+        self._cluster_summaries: list[MetaData] | None = None
+        self._page_link_list: list[list[MetaData]] | None = None
 
         self._ntuple = self
         self._fields = None
-        self._all_fields = None
+        self._all_fields: list[RField] | None = None
         self._lookup = None
 
     @property
-    def all_fields(self):
+    def all_fields(self) -> list[RField]:
         """
         The full list of fields in the RNTuple.
 
@@ -203,7 +222,7 @@ in file {self.file.file_path}"""
             self._all_fields = [RField(i, self) for i in range(len(self.field_records))]
 
             # Collect fields that have the same path
-            def _sort_key(f):
+            def _sort_key(f: RField) -> str:
                 return f.path if f.path else ""
 
             sorted_by_path = sorted(self._all_fields, key=_sort_key)
@@ -218,7 +237,7 @@ in file {self.file.file_path}"""
                 # Step 1: Generate ancestor stack and remove top common parts
                 ancestor_stacks = []
                 for field in group_list:
-                    f = field
+                    f: RField | Model_ROOT_3a3a_RNTuple = field
                     tmp_stack = []
                     while isinstance(f, RField):
                         tmp_stack.append(f)
@@ -240,7 +259,7 @@ in file {self.file.file_path}"""
                     )
 
                 # Step 3: Generate unique field names by adding prefixes like `Base::` until the names are unique
-                def _generate_fieldname(name_stack, n_prefix):
+                def _generate_fieldname(name_stack: list[str], n_prefix: int) -> str:
                     """
                     ['member'] -> 'member'
                     ['member', 'Base', 'Child', 'GrandChild'], n_prefix=0 -> 'member'
@@ -300,11 +319,13 @@ in file {self.file.file_path}"""
 
         return self._all_fields
 
-    def _prepare_header_chunk(self):
-        context = {}
+    def _prepare_header_chunk(self) -> None:
+        context: dict[str, Any] = {}
         seek, nbytes = self._members["fSeekHeader"], self._members["fNBytesHeader"]
 
-        compressed_header_chunk = self.file.source.chunk(seek, seek + nbytes)
+        compressed_header_chunk = cast(
+            "uproot.reading.ReadOnlyFile", self.file
+        ).source.chunk(seek, seek + nbytes)
 
         if self._members["fNBytesHeader"] == self._members["fLenHeader"]:
             self._header_chunk = compressed_header_chunk
@@ -322,11 +343,13 @@ in file {self.file.file_path}"""
             self._header_cursor = uproot.source.cursor.Cursor(0)
         self._header_chunk_ready = True
 
-    def _prepare_footer_chunk(self):
-        context = {}
+    def _prepare_footer_chunk(self) -> None:
+        context: dict[str, Any] = {}
         seek, nbytes = self._members["fSeekFooter"], self._members["fNBytesFooter"]
 
-        compressed_footer_chunk = self.file.source.chunk(seek, seek + nbytes)
+        compressed_footer_chunk = cast(
+            "uproot.reading.ReadOnlyFile", self.file
+        ).source.chunk(seek, seek + nbytes)
 
         if self._members["fNBytesFooter"] == self._members["fLenFooter"]:
             self._footer_chunk = compressed_footer_chunk
@@ -345,7 +368,7 @@ in file {self.file.file_path}"""
         self._footer_chunk_ready = True
 
     @property
-    def header(self):
+    def header(self) -> MetaData:
         """
         The header of the RNTuple.
 
@@ -354,19 +377,22 @@ in file {self.file.file_path}"""
         if self._header is None:
             if not self._header_chunk_ready:
                 self._prepare_header_chunk()
-            context = {}
+            context: dict[str, Any] = {}
             cursor = self._header_cursor.copy()
 
             h = HeaderReader().read(self._header_chunk, cursor, context)
             self._header = h
             assert h.checksum == xxhash.xxh3_64_intdigest(
-                self._header_chunk.raw_data[: -_rntuple_checksum_format.size]
+                cast(
+                    bytes,
+                    self._header_chunk.raw_data[: -_rntuple_checksum_format.size],
+                )
             )
 
         return self._header
 
     @property
-    def field_records(self):
+    def field_records(self) -> list[MetaData]:
         """
         The complete list of field records in the RNTuple.
 
@@ -378,7 +404,7 @@ in file {self.file.file_path}"""
         return self._field_records
 
     @property
-    def field_names(self):
+    def field_names(self) -> list[str]:
         """
         The list of names of the fields in the RNTuple.
         """
@@ -387,7 +413,7 @@ in file {self.file.file_path}"""
         return self._field_names
 
     @property
-    def is_tuple(self):
+    def is_tuple(self) -> bool:
         """
         True if the top-level fields of this RNTuple represent a tuple (i.e. they are
         named ``_0``, ``_1``, ... in order), in which case they are renamed to ``0``,
@@ -403,7 +429,7 @@ in file {self.file.file_path}"""
         return self._is_tuple
 
     @property
-    def _tuple_field_ids(self):
+    def _tuple_field_ids(self) -> set[int]:
         """
         The IDs of the record fields that are tuples, i.e. their subfields are named ``_0``,
         ``_1``, ... in order.
@@ -421,7 +447,7 @@ in file {self.file.file_path}"""
         return self._tuple_field_ids_
 
     @property
-    def column_records(self):
+    def column_records(self) -> list[MetaData]:
         """
         The complete list of column records in the RNTuple.
 
@@ -435,7 +461,7 @@ in file {self.file.file_path}"""
         return self._column_records
 
     @property
-    def alias_column_records(self):
+    def alias_column_records(self) -> list[MetaData]:
         """
         The list of alias column records in the RNTuple.
         """
@@ -447,7 +473,7 @@ in file {self.file.file_path}"""
         return self._alias_column_records
 
     @property
-    def _column_records_dict(self):
+    def _column_records_dict(self) -> dict[int, list[MetaData]]:
         if self._column_records_dict_ is None:
             self._column_records_dict_ = {}
             for cr in self.column_records:
@@ -458,7 +484,7 @@ in file {self.file.file_path}"""
         return self._column_records_dict_
 
     @property
-    def _related_ids(self):
+    def _related_ids(self) -> dict[int, list[int]]:  # type: ignore[override]
         if self._related_ids_ is None:
             self._related_ids_ = defaultdict(list)
             for i, el in enumerate(self.field_records):
@@ -467,7 +493,7 @@ in file {self.file.file_path}"""
         return self._related_ids_
 
     @property
-    def footer(self):
+    def footer(self) -> MetaData:
         """
         The footer of the RNTuple.
 
@@ -477,7 +503,7 @@ in file {self.file.file_path}"""
             if not self._footer_chunk_ready:
                 self._prepare_footer_chunk()
             cursor = self._footer_cursor.copy()
-            context = {}
+            context: dict[str, Any] = {}
 
             # Pass version information to FooterReader for version-dependent parsing
             version = (
@@ -492,13 +518,16 @@ in file {self.file.file_path}"""
             ), f"checksum={self.header.checksum}, header_checksum={f.header_checksum}"
             self._footer = f
             assert f.checksum == xxhash.xxh3_64_intdigest(
-                self._footer_chunk.raw_data[: -_rntuple_checksum_format.size]
+                cast(
+                    bytes,
+                    self._footer_chunk.raw_data[: -_rntuple_checksum_format.size],
+                )
             )
 
         return self._footer
 
     @property
-    def cluster_summaries(self):
+    def cluster_summaries(self) -> list[MetaData]:
         """
         The list of cluster summaries in the RNTuple.
         """
@@ -511,7 +540,7 @@ in file {self.file.file_path}"""
         return self._cluster_summaries
 
     @property
-    def page_link_list(self):
+    def page_link_list(self) -> list[list[MetaData]]:
         """
         The list of page links in the RNTuple.
         """
@@ -523,7 +552,9 @@ in file {self.file.file_path}"""
             self._page_link_list = page_link_list
         return self._page_link_list
 
-    def read_locator(self, loc, uncomp_size):
+    def read_locator(
+        self, loc: MetaData, uncomp_size: int
+    ) -> tuple[uproot.source.chunk.Chunk, uproot.source.cursor.Cursor]:
         """
         Args:
             loc (:doc:`uproot.models.RNTuple.MetaData`): The locator of the page.
@@ -533,7 +564,9 @@ in file {self.file.file_path}"""
         Returns a tuple of the decompressed chunk and the updated cursor.
         """
         cursor = uproot.source.cursor.Cursor(loc.offset)
-        chunk = self.file.source.chunk(loc.offset, loc.offset + loc.num_bytes)
+        chunk = cast("uproot.reading.ReadOnlyFile", self.file).source.chunk(
+            loc.offset, loc.offset + loc.num_bytes
+        )
         if loc.num_bytes < uncomp_size:
             decomp_chunk = uproot.compression.decompress(
                 chunk, cursor, {}, loc.num_bytes, uncomp_size, block_info=None
@@ -544,11 +577,11 @@ in file {self.file.file_path}"""
         return decomp_chunk, cursor
 
     @property
-    def page_list_envelopes(self):
+    def page_list_envelopes(self) -> list[MetaData]:
         """
         The list of page list envelopes in the RNTuple.
         """
-        context = {}
+        context: dict[str, Any] = {}
 
         if not self._page_list_envelopes:
             # assigned only once complete, so that another thread never sees it partly filled
@@ -564,7 +597,12 @@ in file {self.file.file_path}"""
 
         return self._page_list_envelopes
 
-    def base_col_form(self, cr, parameters=None, is_cardinality=False):
+    def base_col_form(
+        self,
+        cr: MetaData,
+        parameters: dict[str, Any] | None = None,
+        is_cardinality: bool = False,
+    ) -> ak.forms.NumpyForm | str:
         """
         Args:
             cr (:doc:`uproot.models.RNTuple.MetaData`): The column record.
@@ -591,7 +629,12 @@ in file {self.file.file_path}"""
             parameters=parameters,
         )
 
-    def col_form(self, field_id, extra_parameters=None, is_cardinality=False):
+    def col_form(
+        self,
+        field_id: int,
+        extra_parameters: dict[str, Any] | None = None,
+        is_cardinality: bool = False,
+    ) -> ak.forms.Form | str:
         """
         Args:
             field_id (int): The field id.
@@ -636,7 +679,12 @@ in file {self.file.file_path}"""
         else:
             raise (RuntimeError(f"Missing special case: {field_id}"))
 
-    def field_form(self, this_id, keys, ak_add_doc=False):
+    def field_form(
+        self,
+        this_id: int,
+        keys: Iterable[str],
+        ak_add_doc: bool | dict[str, str] = False,
+    ) -> ak.forms.Form:
         """
         Args:
             this_id (int): The field id.
@@ -651,7 +699,12 @@ in file {self.file.file_path}"""
         """
         return self._field_form(this_id, _key_prefixes(keys), ak_add_doc=ak_add_doc)
 
-    def _field_form(self, this_id, key_prefixes, ak_add_doc=False):
+    def _field_form(
+        self,
+        this_id: int,
+        key_prefixes: set[str],
+        ak_add_doc: bool | dict[str, str] = False,
+    ) -> ak.forms.Form:
         """
         Same as ``field_form``, but takes the keys as returned by ``_key_prefixes``,
         so that they are only processed once per form.
@@ -704,7 +757,7 @@ in file {self.file.file_path}"""
                 newids = self._related_ids.get(this_id, [])
                 # go find N in the rest, N is the # of fields in vector
                 recordlist = []
-                namelist = []
+                namelist: list[str] = []
                 for i in newids:
                     if (
                         self.all_fields[i].path in key_prefixes
@@ -714,10 +767,15 @@ in file {self.file.file_path}"""
                             self._field_form(i, key_prefixes, ak_add_doc=ak_add_doc)
                         )
                         namelist.append(field_records[i].field_name)
-                if all(name == f"_{i}" for i, name in enumerate(namelist)):
-                    namelist = None
                 return ak.forms.RecordForm(
-                    recordlist, namelist, form_key="whatever", parameters=parameters
+                    recordlist,
+                    (
+                        None
+                        if all(name == f"_{i}" for i, name in enumerate(namelist))
+                        else namelist
+                    ),
+                    form_key="whatever",
+                    parameters=parameters,
                 )
             cfid = this_id
             if self.field_records[cfid].source_field_id is not None:
@@ -737,10 +795,10 @@ in file {self.file.file_path}"""
                 "i32" if self._column_records_dict[cfid][0].nbits == 32 else "i64"
             )
             if (
-                self._all_fields[cfid].record.type_name.startswith("std::optional")
+                self.all_fields[cfid].record.type_name.startswith("std::optional")
                 # uproot writes optional untyped records with an empty type
                 # name to work around a ROOT bug; see _cascadentuple.py
-                or self._all_fields[cfid].record.type_alias == "std::optional<>"
+                or self.all_fields[cfid].record.type_alias == "std::optional<>"
             ):
                 keyname = keyname + "-optional"
                 return ak.forms.IndexedOptionForm(
@@ -763,7 +821,7 @@ in file {self.file.file_path}"""
                             newids.append(child)
             # go find N in the rest, N is the # of fields in struct
             recordlist = []
-            namelist = []
+            namelist2: list[str] = []
             for i in newids:
                 if (
                     self.all_fields[i].path in key_prefixes
@@ -772,16 +830,17 @@ in file {self.file.file_path}"""
                     recordlist.append(
                         self._field_form(i, key_prefixes, ak_add_doc=ak_add_doc)
                     )
-                    namelist.append(self.all_fields[i].name)
+                    namelist2.append(self.all_fields[i].name)
             # A tuple is only kept when all of its fields are selected, since Awkward would
             # renumber a subset of them and the form's fields would no longer match the RFields.
             # Empty structs are read as empty tuples.
+            final_namelist: list[str] | None = namelist2
             if len(recordlist) == len(newids) and (
                 len(newids) == 0 or this_id in self._tuple_field_ids
             ):
-                namelist = None
+                final_namelist = None
             return ak.forms.RecordForm(
-                recordlist, namelist, form_key="whatever", parameters=parameters
+                recordlist, final_namelist, form_key="whatever", parameters=parameters
             )
         elif structural_role == uproot.const.RNTupleFieldRole.VARIANT:
             keyname = self.col_form(this_id)
@@ -811,12 +870,12 @@ in file {self.file.file_path}"""
 
     def read_page(
         self,
-        destination,
-        cluster_idx,
-        col_idx,
-        page_idx,
-        field_metadata,
-    ):
+        destination: numpy.ndarray[Any, Any],
+        cluster_idx: int,
+        col_idx: int,
+        page_idx: int,
+        field_metadata: FieldClusterMetadata,
+    ) -> None:
         """
         Args:
             destination (numpy.ndarray): The array to fill.
@@ -828,7 +887,7 @@ in file {self.file.file_path}"""
 
         Fills the destination array with the data from the page.
         """
-        page_desc = self._ntuple.page_link_list[cluster_idx][col_idx].pages[page_idx]
+        page_desc = self.page_link_list[cluster_idx][col_idx].pages[page_idx]
         loc = page_desc.locator
         num_elements_toread = _page_num_toread(len(destination), field_metadata)
         uncomp_size = num_elements_toread * field_metadata.dtype_toread.itemsize
@@ -846,8 +905,12 @@ in file {self.file.file_path}"""
         self.deserialize_page_decompressed_buffer(destination, field_metadata)
 
     def _expected_array_length_starts_dtype(
-        self, col_idx, cluster_start, cluster_stop, missing_element_padding=0
-    ):
+        self,
+        col_idx: int,
+        cluster_start: int,
+        cluster_stop: int,
+        missing_element_padding: int = 0,
+    ) -> tuple[int, list[int], numpy.dtype[Any]]:
         """
         Args:
             col_idx (int): The column index.
@@ -866,7 +929,7 @@ in file {self.file.file_path}"""
         for cluster_idx in range(cluster_start, cluster_stop):
             if cluster_idx < 0:
                 continue
-            linklist = self._ntuple.page_link_list[cluster_idx]
+            linklist = self.page_link_list[cluster_idx]
             # Check if the column is suppressed and pick the non-suppressed one if so
             if col_idx < len(linklist) and linklist[col_idx].suppressed:
                 rel_crs = self._column_records_dict[
@@ -891,13 +954,13 @@ in file {self.file.file_path}"""
 
     def read_cluster_range(
         self,
-        col_idx,
-        cluster_start,
-        cluster_stop,
-        missing_element_padding=0,
-        array_cache=None,
-        access_log=None,
-    ):
+        col_idx: int,
+        cluster_start: int,
+        cluster_stop: int,
+        missing_element_padding: int = 0,
+        array_cache: MutableMapping[str, Any] | None = None,
+        access_log: Any = None,
+    ) -> numpy.ndarray[Any, Any]:
         """
         Args:
             col_idx (int): The column index.
@@ -963,12 +1026,12 @@ in file {self.file.file_path}"""
 
     def read_cluster_pages(
         self,
-        cluster_idx,
-        col_idx,
-        field_metadata,
-        destination=None,
-        array_cache=None,
-    ):
+        cluster_idx: int,
+        col_idx: int,
+        field_metadata: FieldClusterMetadata,
+        destination: numpy.ndarray[Any, Any] | None = None,
+        array_cache: MutableMapping[str, Any] | None = None,
+    ) -> numpy.ndarray[Any, Any] | None:
         """
         Args:
             destination (numpy.ndarray): The array to fill.
@@ -984,12 +1047,12 @@ in file {self.file.file_path}"""
             cached_data = array_cache.get(key)
             if cached_data is not None:
                 if destination is None:
-                    return cached_data
+                    return cast("numpy.ndarray[Any, Any]", cached_data)
                 else:
                     destination[:] = cached_data
-                    return
+                    return None
 
-        linklist = self._ntuple.page_link_list[cluster_idx]
+        linklist = self.page_link_list[cluster_idx]
         # Check if the column is suppressed and pick the non-suppressed one if so
         if col_idx < len(linklist) and linklist[col_idx].suppressed:
             rel_crs = self._column_records_dict[self.column_records[col_idx].field_id]
@@ -1043,8 +1106,14 @@ in file {self.file.file_path}"""
 
         if return_buffer:
             return destination
+        return None
 
-    def gpu_read_cluster_range(self, fields, start_cluster_idx, stop_cluster_idx):
+    def gpu_read_cluster_range(
+        self,
+        fields: Iterable[str],
+        start_cluster_idx: int,
+        stop_cluster_idx: int,
+    ) -> ClusterRefs:
         """
         Args:
             fields (list: str): The target fields to read.
@@ -1060,7 +1129,9 @@ in file {self.file.file_path}"""
         """
         cluster_range = range(start_cluster_idx, stop_cluster_idx)
         clusters_datas = ClusterRefs()
-        filehandle = CuFileSource(self.file.source.file_path, "rb")
+        filehandle = CuFileSource(
+            cast("uproot.reading.ReadOnlyFile", self.file).source.file_path, "rb"
+        )
 
         # Iterate through each cluster
         for cluster_i in cluster_range:
@@ -1088,11 +1159,11 @@ in file {self.file.file_path}"""
 
     def gpu_read_cluster_pages(
         self,
-        cluster_idx,
-        col_idx,
-        filehandle,
-        field_metadata,
-    ):
+        cluster_idx: int,
+        col_idx: int,
+        filehandle: CuFileSource,
+        field_metadata: FieldClusterMetadata,
+    ) -> FieldPayload:
         """
         Args:
             cluster_idx (int): The cluster index.
@@ -1107,7 +1178,7 @@ in file {self.file.file_path}"""
         """
         # Get cluster and pages metadatas
         cupy = uproot.extras.cupy()
-        linklist = self._ntuple.page_link_list[cluster_idx]
+        linklist = self.page_link_list[cluster_idx]
         col_idx_orig = col_idx
         if col_idx < len(linklist):
             if linklist[col_idx].suppressed:
@@ -1186,11 +1257,11 @@ in file {self.file.file_path}"""
 
     def gpu_deserialize_decompressed_content(
         self,
-        clusters_datas,
-        start_cluster_idx,
-        stop_cluster_idx,
-        cluster_offset=None,
-    ):
+        clusters_datas: ClusterRefs,
+        start_cluster_idx: int,
+        stop_cluster_idx: int,
+        cluster_offset: int | None = None,
+    ) -> dict[Any, CupyArray]:
         """
         Args:
             clusters_datas (ClusterRefs): The target column's key number.
@@ -1219,7 +1290,7 @@ in file {self.file.file_path}"""
             ncol = int(key_nr)
             field_metadata = self.get_field_metadata(ncol)
             # Find how many elements should be padded at the beginning
-            n_padding = self.column_records[key_nr].first_element_index
+            n_padding = self.column_records[ncol].first_element_index
             n_padding = max(n_padding - cluster_offset, 0)
             total_length, starts, _ = self._expected_array_length_starts_dtype(
                 ncol, start_cluster_idx, stop_cluster_idx, n_padding
@@ -1249,7 +1320,13 @@ in file {self.file.file_path}"""
 
         return col_arrays
 
-    def gpu_deserialize_pages(self, cluster_buffer, ncol, cluster_i, field_metadata):
+    def gpu_deserialize_pages(
+        self,
+        cluster_buffer: CupyArray,
+        ncol: int,
+        cluster_i: int,
+        field_metadata: FieldClusterMetadata,
+    ) -> CupyArray:
         """
         Args:
             cluster_buffer (cupy.ndarray): Buffer to deserialize.
@@ -1291,7 +1368,7 @@ in file {self.file.file_path}"""
         self.post_process(cluster_buffer, field_metadata)
         return cluster_buffer
 
-    def post_process(self, buffer, field_metadata):
+    def post_process(self, buffer: Any, field_metadata: FieldClusterMetadata) -> None:
         """
         Args:
             buffer (library.ndarray): The buffer to post-process.
@@ -1315,7 +1392,9 @@ in file {self.file.file_path}"""
                 max_value - min_value
             ) / ((1 << field_metadata.nbits) - 1)
 
-    def deserialize_page_decompressed_buffer(self, destination, field_metadata):
+    def deserialize_page_decompressed_buffer(
+        self, destination: Any, field_metadata: FieldClusterMetadata
+    ) -> None:
         """
         Args:
             destination (cupy.ndarray): The array to fill.
@@ -1402,7 +1481,7 @@ in file {self.file.file_path}"""
             # TODO: check why this needs to be trimmed
             destination.view(numpy.uint32)[:] = content[:num_elements]
 
-    def get_field_metadata(self, ncol):
+    def get_field_metadata(self, ncol: int) -> FieldClusterMetadata:
         """
         Args:
             ncol (int): The column id.
@@ -1417,7 +1496,9 @@ in file {self.file.file_path}"""
         dtype_str = uproot.const.rntuple_col_num_to_dtype_dict[dtype_byte]
         isbit = dtype_str == "bit"
         if dtype_str == "switch":
-            dtype = numpy.dtype([("index", "int64"), ("tag", "int32")])
+            dtype: numpy.dtype[Any] = numpy.dtype(
+                [("index", "int64"), ("tag", "int32")]
+            )
         elif dtype_str == "bit":
             dtype = numpy.dtype("bool")
         elif dtype_byte in uproot.const.rntuple_custom_float_types:
@@ -1433,7 +1514,7 @@ in file {self.file.file_path}"""
             else uproot.const.rntuple_col_num_to_size_dict[dtype_byte]
         )
         if dtype_str in ("real32trunc", "real32quant"):
-            dtype_toread = numpy.dtype("uint8")
+            dtype_toread: numpy.dtype[Any] = numpy.dtype("uint8")
         else:
             dtype_toread = dtype
 
@@ -1443,7 +1524,9 @@ in file {self.file.file_path}"""
             alt_dtype_byte = self.column_records[cr.idx].type
             alt_dtype_str = uproot.const.rntuple_col_num_to_dtype_dict[alt_dtype_byte]
             if alt_dtype_str == "switch":
-                alt_dtype = numpy.dtype([("index", "int64"), ("tag", "int32")])
+                alt_dtype: numpy.dtype[Any] = numpy.dtype(
+                    [("index", "int64"), ("tag", "int32")]
+                )
             elif alt_dtype_str == "bit":
                 alt_dtype = numpy.dtype("bool")
             elif alt_dtype_byte in uproot.const.rntuple_custom_float_types:
@@ -1474,7 +1557,12 @@ in file {self.file.file_path}"""
         self._field_metadata_cache[ncol] = field_metadata
         return field_metadata
 
-    def combine_cluster_arrays(self, array, starts, field_metadata):
+    def combine_cluster_arrays(
+        self,
+        array: Any,
+        starts: list[int] | numpy.ndarray[Any, Any],
+        field_metadata: FieldClusterMetadata,
+    ) -> None:
         """
         Args:
             array (numpy.ndarray): An array with the full data.
@@ -1503,23 +1591,23 @@ in file {self.file.file_path}"""
             # the GPU interpreter cannot read switch columns.
             if len(starts) < 2:
                 return
-            starts = numpy.asarray(starts, dtype=numpy.int64)
-            tags = array["tag"][starts[0] :]
-            indices = array["index"][starts[0] :]
-            starts = starts - starts[0]
+            starts_arr = numpy.asarray(starts, dtype=numpy.int64)
+            tags = array["tag"][starts_arr[0] :]
+            indices = array["index"][starts_arr[0] :]
+            starts_arr = starts_arr - starts_arr[0]
             cluster_ids = numpy.repeat(
-                numpy.arange(len(starts)), numpy.diff(starts, append=len(tags))
+                numpy.arange(len(starts_arr)), numpy.diff(starts_arr, append=len(tags))
             )
             tag_counts = numpy.bincount(tags)
             tag_counts[:1] = 0  # skip tag 0
             for tag in numpy.flatnonzero(tag_counts):
                 mask = tags == tag
-                counts = numpy.bincount(cluster_ids[mask], minlength=len(starts))
+                counts = numpy.bincount(cluster_ids[mask], minlength=len(starts_arr))
                 offsets = numpy.cumsum(counts) - counts
                 indices[mask] += offsets[cluster_ids[mask]]
 
 
-def _page_num_toread(num_elements, field_metadata):
+def _page_num_toread(num_elements: int, field_metadata: FieldClusterMetadata) -> int:
     """
     Returns the number of items of ``field_metadata.dtype_toread`` that hold a page
     of ``num_elements`` elements: bits and truncated or quantized floats are packed.
@@ -1532,7 +1620,7 @@ def _page_num_toread(num_elements, field_metadata):
         return num_elements
 
 
-def _extract_bits(packed, nbits):
+def _extract_bits(packed: Any, nbits: int) -> Any:
     """
     Args:
         packed (library.ndarray): The packed array of 32-bit integers.
@@ -1578,7 +1666,12 @@ def _extract_bits(packed, nbits):
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#page-locations
 class PageDescription:
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData(type(self).__name__)
         num_elements = cursor.field(chunk, _rntuple_page_num_elements_format, context)
         out.has_checksum = num_elements < 0
@@ -1589,7 +1682,12 @@ class PageDescription:
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#page-locations
 class ColumnPageListFrameReader:
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         local_cursor = cursor.copy()
         num_bytes = local_cursor.field(chunk, _rntuple_frame_size_format, context)
         assert num_bytes < 0, f"num_bytes={num_bytes}"
@@ -1615,7 +1713,7 @@ class ColumnPageListFrameReader:
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#page-list-envelope
 class PageLink:
-    def __init__(self):
+    def __init__(self) -> None:
         self.list_cluster_summaries = ListFrameReader(
             RecordFrameReader(ClusterSummaryReader())
         )
@@ -1623,7 +1721,12 @@ class PageLink:
             ListFrameReader(ColumnPageListFrameReader())
         )
 
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData(type(self).__name__)
         out.env_header = _envelop_header(chunk, cursor, context)
         assert (
@@ -1638,7 +1741,12 @@ class PageLink:
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#locators-and-envelope-links
 class LocatorReader:
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData("Locator")
         out.num_bytes = cursor.field(chunk, _rntuple_locator_size_format, context)
         if out.num_bytes < 0:
@@ -1660,7 +1768,12 @@ class LocatorReader:
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#locators-and-envelope-links
 class EnvLinkReader:
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData("EnvLink")
         out.env_uncomp_size = cursor.field(chunk, _rntuple_envlink_size_format, context)
         out.locator = LocatorReader().read(chunk, cursor, context)
@@ -1668,19 +1781,19 @@ class EnvLinkReader:
 
 
 class MetaData:
-    def __init__(self, name, **kwargs):
+    def __init__(self, name: str, **kwargs: Any) -> None:
         self.__dict__["_name"] = name
         self.__dict__["_fields"] = kwargs
 
     @property
-    def name(self):
-        return self.__dict__["_name"]
+    def name(self) -> str:
+        return cast(str, self.__dict__["_name"])
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         kwargs = ", ".join(f"{k}={v!r}" for k, v in self.__dict__["_fields"].items())
         return f"MetaData({self.name!r}, {kwargs})"
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Any:
         try:
             if not name.startswith("_"):
                 return self.__dict__["_fields"][name]
@@ -1689,16 +1802,21 @@ class MetaData:
         except KeyError:
             raise AttributeError(name) from None
 
-    def __setattr__(self, name, val):
+    def __setattr__(self, name: str, val: Any) -> None:
         self.__dict__["_fields"][name] = val
 
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#frames
 class RecordFrameReader:
-    def __init__(self, payload):
+    def __init__(self, payload: Any) -> None:
         self.payload = payload
 
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> Any:
         local_cursor = cursor.copy()
         num_bytes = local_cursor.field(chunk, _rntuple_frame_size_format, context)
         assert num_bytes >= 0, f"num_bytes={num_bytes}"
@@ -1707,10 +1825,15 @@ class RecordFrameReader:
 
 
 class ListFrameReader:
-    def __init__(self, payload):
+    def __init__(self, payload: Any) -> None:
         self.payload = payload
 
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> list[Any]:
         local_cursor = cursor.copy()
         num_bytes = local_cursor.field(chunk, _rntuple_frame_size_format, context)
         assert num_bytes < 0, f"num_bytes={num_bytes}"
@@ -1723,7 +1846,12 @@ class ListFrameReader:
 
 # https://github.com/root-project/root/blob/aa513463b0b512517370cb91cca025e53a8b13a2/tree/ntuple/v7/doc/specifications.md#field-description
 class FieldRecordReader:
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData("FieldRecordFrame")
         (
             out.field_version,
@@ -1762,7 +1890,12 @@ class FieldRecordReader:
 
 # https://github.com/root-project/root/blob/aa513463b0b512517370cb91cca025e53a8b13a2/tree/ntuple/v7/doc/specifications.md#column-description
 class ColumnRecordReader:
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData("ColumnRecordFrame")
         out.type, out.nbits, out.field_id, out.flags, out.repr_idx = cursor.fields(
             chunk, _rntuple_column_record_format, context
@@ -1785,7 +1918,12 @@ class ColumnRecordReader:
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#alias-columns
 class AliasColumnReader:
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData("AliasColumn")
 
         out.physical_id, out.field_id = cursor.fields(
@@ -1796,7 +1934,12 @@ class AliasColumnReader:
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#extra-type-information
 class ExtraTypeInfoReader:
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData("ExtraTypeInfoReader")
 
         out.content_id, out.type_ver = cursor.fields(
@@ -1809,7 +1952,7 @@ class ExtraTypeInfoReader:
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#header-envelope
 class HeaderReader:
-    def __init__(self):
+    def __init__(self) -> None:
         self.list_field_record_frames = ListFrameReader(
             RecordFrameReader(FieldRecordReader())
         )
@@ -1823,7 +1966,12 @@ class HeaderReader:
             RecordFrameReader(ExtraTypeInfoReader())
         )
 
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData(type(self).__name__)
         out.env_header = _envelop_header(chunk, cursor, context)
         assert (
@@ -1849,7 +1997,12 @@ class HeaderReader:
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#cluster-summary-record-frame
 class ClusterSummaryReader:
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData("ClusterSummaryRecord")
         out.num_first_entry, out.num_entries = cursor.fields(
             chunk, _rntuple_cluster_summary_format, context
@@ -1863,7 +2016,12 @@ class ClusterSummaryReader:
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#page-locations
 class ClusterGroupRecordReader:
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData("ClusterGroupRecord")
         out.min_entry_num, out.entry_span, out.num_clusters = cursor.fields(
             chunk, _rntuple_cluster_group_format, context
@@ -1874,7 +2032,12 @@ class ClusterGroupRecordReader:
 
 # https://github.com/root-project/root/blob/2c80bed03dbe28610c5825d8cd417db2ffc3e1d6/tree/ntuple/doc/BinaryFormatSpecification.md#linked-attribute-set-record-frame
 class LinkedAttributeSetRecordReader:
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData("LinkedAttributeSetRecord")
         (
             out.schema_version_major,
@@ -1889,7 +2052,12 @@ class LinkedAttributeSetRecordReader:
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#schema-extension-record-frame
 class RNTupleSchemaExtension:
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData(type(self).__name__)
         out.size = cursor.field(chunk, _rntuple_frame_size_format, context)
         assert out.size >= 0, f"size={out.size}"
@@ -1910,13 +2078,14 @@ class RNTupleSchemaExtension:
 
 # https://github.com/root-project/root/blob/8cd9eed6f3a32e55ef1f0f1df8e5462e753c735d/tree/ntuple/v7/doc/BinaryFormatSpecification.md#footer-envelope
 class FooterReader:
-    def __init__(self, version=(1, 0, 0, 0)):
+    def __init__(self, version: tuple[int, ...] = (1, 0, 0, 0)) -> None:
         self.version = version
         self.extension_header_links = RNTupleSchemaExtension()
         self.cluster_group_record_frames = ListFrameReader(
             RecordFrameReader(ClusterGroupRecordReader())
         )
         # Linked attribute sets were added in RNTuple v1.0.1.0
+        self.linked_attribute_sets: ListFrameReader | None
         if version >= (1, 0, 1, 0):
             self.linked_attribute_sets = ListFrameReader(
                 RecordFrameReader(LinkedAttributeSetRecordReader())
@@ -1924,7 +2093,12 @@ class FooterReader:
         else:
             self.linked_attribute_sets = None
 
-    def read(self, chunk, cursor, context):
+    def read(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> MetaData:
         out = MetaData("Footer")
         out.env_header = _envelop_header(chunk, cursor, context)
         assert (
@@ -1948,24 +2122,24 @@ class FooterReader:
 
 
 class RField(uproot.behaviors.RNTuple.HasFields):
-    def __init__(self, fid, ntuple):
+    def __init__(self, fid: int, ntuple: Model_ROOT_3a3a_RNTuple) -> None:
         self._fid = fid
         self._ntuple = ntuple
-        self._length = None
-        self._fields = None
-        self._lookup = None
-        self._path = None
-        self._is_anonymous = None
-        self._in_variant = None
-        self._name = None
+        self._length: int | None = None
+        self._fields: list[RField] | None = None
+        self._lookup: dict[str, RField] | None = None
+        self._path: str | None = None
+        self._is_anonymous: bool | None = None
+        self._in_variant: bool | None = None
+        self._name: str | None = None
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if len(self) == 0:
             return f"<RField {self.name!r} in RNTuple {self.ntuple.name!r} at 0x{id(self):012x}>"
         else:
             return f"<RField {self.name!r} ({len(self)} subfields) in RNTuple {self.ntuple.name!r} at 0x{id(self):012x}>"
 
-    def __array__(self, *args, **kwargs):
+    def __array__(self, *args: Any, **kwargs: Any) -> numpy.ndarray[Any, Any]:
         out = self.array(library="np")
         if args == () and kwargs == {}:
             return out
@@ -1973,17 +2147,18 @@ class RField(uproot.behaviors.RNTuple.HasFields):
             return numpy.array(out, *args, **kwargs)
 
     @property
-    def name(self):
+    def name(self) -> str:
         """
         Name of the ``RField``.
         """
         if self._name is None:
             # We rename subfields of tuples to match Awkward
-            name = self._ntuple.field_records[self._fid].field_name
+            ntuple = cast(Model_ROOT_3a3a_RNTuple, self._ntuple)
+            name = cast(str, ntuple.field_records[self._fid].field_name)
             if (
-                self._ntuple.is_tuple
+                ntuple.is_tuple
                 if self.top_level
-                else self.parent.field_id in self._ntuple._tuple_field_ids
+                else self.parent.field_id in ntuple._tuple_field_ids
             ):
                 name = name[1:]
 
@@ -1991,28 +2166,28 @@ class RField(uproot.behaviors.RNTuple.HasFields):
         return self._name
 
     @property
-    def description(self):
+    def description(self) -> str:
         """
         Description of the ``RField``.
         """
-        return self._ntuple.field_records[self._fid].field_desc
+        return cast(str, self._ntuple.field_records[self._fid].field_desc)
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         """
         The C++ typename of the ``RField``.
         """
-        return self._ntuple.field_records[self._fid].type_name
+        return cast(str, self._ntuple.field_records[self._fid].type_name)
 
     @property
-    def record(self):
+    def record(self) -> MetaData:
         """
         The field record of the ``RField``.
         """
-        return self._ntuple.field_records[self._fid]
+        return cast(MetaData, self._ntuple.field_records[self._fid])
 
     @property
-    def is_anonymous(self):
+    def is_anonymous(self) -> bool:
         """
         There are some anonymous fields in the RNTuple specification that we hide from the user
         to simplify the interface. These are fields named `_0` that are children of a collection,
@@ -2021,56 +2196,63 @@ class RField(uproot.behaviors.RNTuple.HasFields):
         """
         if self._is_anonymous is None:
             # children of collections, variants, or atomic fields
+            parent = self.parent
             self._is_anonymous = not self.top_level and (
-                self.parent.record.struct_role
-                in (
-                    uproot.const.RNTupleFieldRole.COLLECTION,
-                    uproot.const.RNTupleFieldRole.VARIANT,
-                )
-                or self.parent.record.flags & uproot.const.RNTupleFieldFlags.REPETITIVE
-                or (
-                    self.parent.record.struct_role == uproot.const.RNTupleFieldRole.LEAF
-                    and self.record.field_name == "_0"
+                isinstance(parent, RField)
+                and (
+                    parent.record.struct_role
+                    in (
+                        uproot.const.RNTupleFieldRole.COLLECTION,
+                        uproot.const.RNTupleFieldRole.VARIANT,
+                    )
+                    or parent.record.flags & uproot.const.RNTupleFieldFlags.REPETITIVE
+                    or (
+                        parent.record.struct_role == uproot.const.RNTupleFieldRole.LEAF
+                        and self.record.field_name == "_0"
+                    )
                 )
             )
             # fields that encode hierarchy
             self._is_anonymous |= (
                 not self.top_level
-                and self.parent.record.struct_role
-                == uproot.const.RNTupleFieldRole.RECORD
+                and isinstance(parent, RField)
+                and parent.record.struct_role == uproot.const.RNTupleFieldRole.RECORD
                 and re.fullmatch(r":_[0-9]+", self.name) is not None
             )
         return self._is_anonymous
 
     @property
-    def in_variant(self):
+    def in_variant(self) -> bool:
         """
         All children fields of variants need special treatment, since they cannot be accessed directly
         in a consistent manner. They can only be accessed through the parent variant field.
         """
         if self._in_variant is None:
             self._in_variant = False
-            field = self
+            field: RField = self
             while not field.top_level:
-                field = field.parent
+                parent = field.parent
+                if not isinstance(parent, RField):
+                    break
+                field = parent
                 if field.record.struct_role == uproot.const.RNTupleFieldRole.VARIANT:
                     self._in_variant = True
                     break
         return self._in_variant
 
     @property
-    def parent(self):
+    def parent(self) -> RField | Model_ROOT_3a3a_RNTuple:
         """
         The parent of this ``RField``.
         """
-        rntuple = self.ntuple
+        rntuple = cast(Model_ROOT_3a3a_RNTuple, self.ntuple)
         parent_fid = rntuple.field_records[self._fid].parent_field_id
         if parent_fid == self._fid:
             return rntuple
-        return rntuple.all_fields[parent_fid]
+        return rntuple.all_fields[int(parent_fid)]
 
     @property
-    def index(self):
+    def index(self) -> int:
         """
         Integer position of this ``RField`` in its parent's list of fields.
         """
@@ -2084,36 +2266,108 @@ class RField(uproot.behaviors.RNTuple.HasFields):
             )
 
     @property
-    def field_id(self):
+    def field_id(self) -> int:
         """
         The field ID of this ``RField`` in the RNTuple.
         """
         return self._fid
 
     @property
-    def top_level(self):
+    def top_level(self) -> bool:
         """
         True if this is a top-level field, False otherwise.
         """
         return self.parent is self.ntuple
 
+    @overload
     def array(
         self,
-        entry_start=None,
-        entry_stop=None,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
         *,
-        decompression_executor=None,  # TODO: Not implemented yet
-        array_cache="inherit",
-        library="ak",
-        interpreter="cpu",
-        backend="cpu",
-        ak_add_doc=False,
-        virtual=False,
-        access_log=None,
+        decompression_executor: Any = None,
+        array_cache: str | MutableMapping[str, Any] | None = "inherit",
+        library: Literal["ak"] = "ak",
+        interpreter: str = "cpu",
+        backend: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        virtual: bool = False,
+        access_log: Any = None,
+        interpretation: Any = None,
+        interpretation_executor: Any = None,
+    ) -> ak.Array: ...
+
+    @overload
+    def array(
+        self,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        *,
+        decompression_executor: Any = None,
+        array_cache: str | MutableMapping[str, Any] | None = "inherit",
+        library: Literal["np"],
+        interpreter: str = "cpu",
+        backend: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        virtual: bool = False,
+        access_log: Any = None,
+        interpretation: Any = None,
+        interpretation_executor: Any = None,
+    ) -> numpy.ndarray[Any, Any]: ...
+
+    @overload
+    def array(
+        self,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        *,
+        decompression_executor: Any = None,
+        array_cache: str | MutableMapping[str, Any] | None = "inherit",
+        library: Literal["pd"],
+        interpreter: str = "cpu",
+        backend: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        virtual: bool = False,
+        access_log: Any = None,
+        interpretation: Any = None,
+        interpretation_executor: Any = None,
+    ) -> pandas.Series[Any]: ...
+
+    @overload
+    def array(
+        self,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        *,
+        decompression_executor: Any = None,
+        array_cache: str | MutableMapping[str, Any] | None = "inherit",
+        library: str | uproot.interpretation.library.Library = "ak",
+        interpreter: str = "cpu",
+        backend: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        virtual: bool = False,
+        access_log: Any = None,
+        interpretation: Any = None,
+        interpretation_executor: Any = None,
+    ) -> Any: ...
+
+    def array(
+        self,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        *,
+        decompression_executor: Any = None,  # TODO: Not implemented yet
+        array_cache: str | MutableMapping[str, Any] | None = "inherit",
+        library: str | uproot.interpretation.library.Library = "ak",
+        interpreter: str = "cpu",
+        backend: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        virtual: bool = False,
+        access_log: Any = None,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        interpretation=None,
-        interpretation_executor=None,
-    ):
+        interpretation: Any = None,
+        interpretation_executor: Any = None,
+    ) -> Any:
         """
         Args:
             entry_start (None or int): The first entry to include. If None, start
@@ -2195,7 +2449,7 @@ class RField(uproot.behaviors.RNTuple.HasFields):
                         getattr(numpy_data, "ndim", 1) > 1
                         or getattr(numpy_data.dtype, "names", None) is not None
                     ):
-                        pandas_series_data = list(numpy_data)
+                        pandas_series_data: Any = list(numpy_data)
                     else:
                         pandas_series_data = numpy_data
                     pandas_data = pd.Series(pandas_series_data, index=pandas_index)
@@ -2219,17 +2473,17 @@ class FieldClusterMetadata:
     """
 
     ncol: int
-    dtype_byte: type
+    dtype_byte: int
     dtype_str: str
     # This is the real dtype of the column.
-    dtype: numpy.dtype
+    dtype: numpy.dtype[Any]
     # This is for cases where a different dtype should be read in an intermetiate step.
     # In particular, custom-length floats need to be read as uint8 since they length of
     # the data may not be a multiple of 32-bit chunks.
-    dtype_toread: numpy.dtype
+    dtype_toread: numpy.dtype[Any]
     # This is for cases where the column is part of a field with multiple representations.
     # It is set to the dtype resulting from applying promotion rules among representations.
-    dtype_result: numpy.dtype
+    dtype_result: numpy.dtype[Any]
     split: bool
     zigzag: bool
     delta: bool
@@ -2246,20 +2500,20 @@ class FieldPayload:
     different pages of that cluster.
     """
 
-    key: str
+    key: int | str
     data: CupyArray  # Type: ignore
-    algorithm: str
-    compression_level: int
+    algorithm: str | None
+    compression_level: int | None
     pages: list[CupyArray] = dataclasses.field(default_factory=list)
     output: list[CupyArray] = dataclasses.field(default_factory=list)
 
-    def _add_page(self, page: CupyArray):
+    def _add_page(self, page: CupyArray) -> None:
         self.pages.append(page)
 
-    def _add_output(self, buffer: CupyArray):
+    def _add_output(self, buffer: CupyArray) -> None:
         self.output.append(buffer)
 
-    def _decompress(self):
+    def _decompress(self) -> None:
         pages, outputs = self._compressed_pages()
         if pages:
             nvcomp = uproot.extras.nvcomp()
@@ -2272,7 +2526,7 @@ class FieldPayload:
             for output, _array in zip(outputs, batch, strict=True):
                 output[:] = cupy.array(_array).view(output.dtype)
 
-    def _compressed_pages(self):
+    def _compressed_pages(self) -> tuple[list[CupyArray], list[CupyArray]]:
         """
         Returns the compressed pages and their decompression targets (the pages
         that are stored uncompressed were read directly into their targets).
@@ -2293,9 +2547,11 @@ class FieldRefsCluster:
     """
 
     cluster_i: int
-    fieldpayloads: dict[str, FieldPayload] = dataclasses.field(default_factory=dict)
+    fieldpayloads: dict[int | str, FieldPayload] = dataclasses.field(
+        default_factory=dict
+    )
 
-    def _add_field(self, FieldPayload):
+    def _add_field(self, FieldPayload: FieldPayload) -> None:
         self.fieldpayloads[FieldPayload.key] = FieldPayload
 
 
@@ -2308,16 +2564,16 @@ class ClusterRefs:
     """
 
     clusters: list[int] = dataclasses.field(default_factory=list)
-    columns: list[str] = dataclasses.field(default_factory=list)
+    columns: list[int | str] = dataclasses.field(default_factory=list)
     refs: dict[int, FieldRefsCluster] = dataclasses.field(default_factory=dict)
 
-    def _add_cluster(self, Cluster):
+    def _add_cluster(self, Cluster: FieldRefsCluster) -> None:
         for nCol in Cluster.fieldpayloads.keys():
             if nCol not in self.columns:
                 self.columns.append(nCol)
         self.refs[Cluster.cluster_i] = Cluster
 
-    def _grab_field_output(self, nCol):
+    def _grab_field_output(self, nCol: int | str) -> dict[int, CupyArray]:
         """
         Returns a dict mapping each cluster index to the decompressed buffer of
         column ``nCol`` in that cluster.
@@ -2327,9 +2583,9 @@ class ClusterRefs:
             for cluster_i, cluster in self.refs.items()
         }
 
-    def _decompress(self):
-        to_decompress = {}
-        target = {}
+    def _decompress(self) -> None:
+        to_decompress: dict[str, list[CupyArray]] = {}
+        target: dict[str, list[CupyArray]] = {}
         # organize data by compression algorithm
         for cluster in self.refs.values():
             for fieldpayload in cluster.fieldpayloads.values():

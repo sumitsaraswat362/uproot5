@@ -8,8 +8,16 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any
 
 import uproot
+
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping
+
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
 
 _tobjarray_format1 = struct.Struct(">ii")
 
@@ -21,14 +29,20 @@ _rawstreamer_TObjArray_v3 = (
 )
 
 
-class Model_TObjArray(uproot.model.Model, Sequence):
+class Model_TObjArray(uproot.model.Model, Sequence[Any]):
     """
     A versionless :doc:`uproot.model.Model` for ``TObjArray``.
 
     This also satisfies Python's abstract ``Sequence`` protocol.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -53,7 +67,7 @@ in file {self.file.file_path}"""
             chunk, _tobjarray_format1, context
         )
 
-        self._data = []
+        self._data: list[Any] = []
         for _ in range(self._members["fSize"]):
             item = uproot.deserialization.read_object_any(
                 chunk, cursor, context, file, self._file, self._parent
@@ -62,10 +76,12 @@ in file {self.file.file_path}"""
 
     writable = True
 
-    def _to_writable_postprocess(self, original):
+    def _to_writable_postprocess(self, original: Any) -> None:
         self._data = original._data
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self, out: list[bytes], header: bool, name: str | None, tobject_flags: int
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, None, tobject_flags)
@@ -80,22 +96,23 @@ in file {self.file.file_path}"""
         if header:
             num_bytes = sum(len(x) for x in out[where:])
             version = self._instance_version
+            assert version is not None
             out.insert(where, uproot.serialization.numbytes_version(num_bytes, version))
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self.class_version is None:
             version = ""
         else:
             version = f" (version {self.class_version})"
         return f"<{self.classname}{version} of {len(self)} items at 0x{id(self):012x}>"
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: Any) -> Any:
         return self._data[where]
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._data)
 
-    def tojson(self):
+    def tojson(self) -> dict[str, Any]:
         return {
             "_typename": "TObjArray",
             "name": "TObjArray",
@@ -111,7 +128,13 @@ class Model_TObjArrayOfTBaskets(Model_TObjArray):
     A specialized :doc:`uproot.model.Model` for a ``TObjArray`` of ``TBaskets``.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:

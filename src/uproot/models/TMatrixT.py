@@ -9,6 +9,7 @@ from __future__ import annotations
 __lazy_modules__ = {"awkward", "uproot._util"}
 
 import struct
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import awkward
 import numpy
@@ -16,6 +17,13 @@ import numpy
 import uproot
 import uproot._util
 import uproot.model
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, MutableMapping
+
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
 
 
 class Model_TMatrixTSym_3c_double_3e__v5(uproot.model.VersionedModel):
@@ -25,7 +33,13 @@ class Model_TMatrixTSym_3c_double_3e__v5(uproot.model.VersionedModel):
     header.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -60,7 +74,9 @@ class Model_TMatrixTSym_3c_double_3e__v5(uproot.model.VersionedModel):
         self._num_bytes += self._members["fElements"].nbytes
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls, file: uproot.reading.ReadOnlyFile, context: Mapping[str, Any]
+    ) -> Any:
         return awkward.forms.RecordForm(
             [
                 awkward.forms.NumpyForm("int32"),
@@ -97,8 +113,8 @@ class Model_TMatrixTSym_3c_double_3e__v5(uproot.model.VersionedModel):
     _format_memberwise5 = struct.Struct(">i")
     _format_memberwise6 = struct.Struct(">d")
     _dtype0 = numpy.dtype(">f8")
-    base_names_versions = [("TObject", 1)]
-    member_names = [
+    base_names_versions: ClassVar[list[tuple[str, int]]] = [("TObject", 1)]
+    member_names: ClassVar[list[str]] = [
         "fNrows",
         "fNcols",
         "fRowLwb",
@@ -107,7 +123,7 @@ class Model_TMatrixTSym_3c_double_3e__v5(uproot.model.VersionedModel):
         "fNrowIndex",
         "fTol",
     ]
-    class_flags = {}
+    class_flags: ClassVar[dict[str, Any]] = {}
 
 
 class Model_TMatrixTSym_3c_double_3e_(uproot.model.DispatchByVersion):

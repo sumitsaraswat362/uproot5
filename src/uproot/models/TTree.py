@@ -9,13 +9,19 @@ functions.
 
 from __future__ import annotations
 
+__lazy_modules__ = {"typing"}
+
 import struct
+import typing
 
 import numpy
 
 import uproot
 import uproot.behaviors.TTree
 import uproot.models.TBranch
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterator, MutableMapping
 
 _ttree16_format1 = struct.Struct(">qqqqdiiiqqqqq")
 
@@ -46,7 +52,13 @@ class Model_TTree_v16(uproot.behaviors.TTree.TTree, uproot.model.VersionedModel)
 
     behaviors = (uproot.behaviors.TTree.TTree,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -146,7 +158,7 @@ in file {self.file.file_path}"""
             )
 
     @property
-    def member_names(self):
+    def member_names(self) -> list[str]:  # type: ignore[override]
         minimal = [
             "fEntries",
             "fTotBytes",
@@ -173,7 +185,7 @@ in file {self.file.file_path}"""
             "fUserInfo",
             "fBranchRef",
         ]
-        if self._file.options["minimal_ttree_metadata"]:
+        if self.file.options["minimal_ttree_metadata"]:
             return minimal
         else:
             return minimal + extra
@@ -184,7 +196,7 @@ in file {self.file.file_path}"""
         ("TAttFill", 1),
         ("TAttMarker", 2),
     ]
-    class_flags = {"has_read_object_any": True}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {"has_read_object_any": True}
     class_code = None
 
 
@@ -198,7 +210,13 @@ class Model_TTree_v17(uproot.behaviors.TTree.TTree, uproot.model.VersionedModel)
 
     behaviors = (uproot.behaviors.TTree.TTree,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -298,7 +316,7 @@ in file {self.file.file_path}"""
             )
 
     @property
-    def member_names(self):
+    def member_names(self) -> list[str]:  # type: ignore[override]
         minimal = [
             "fEntries",
             "fTotBytes",
@@ -326,7 +344,7 @@ in file {self.file.file_path}"""
             "fUserInfo",
             "fBranchRef",
         ]
-        if self._file.options["minimal_ttree_metadata"]:
+        if self.file.options["minimal_ttree_metadata"]:
             return minimal
         else:
             return minimal + extra
@@ -337,7 +355,7 @@ in file {self.file.file_path}"""
         ("TAttFill", 1),
         ("TAttMarker", 2),
     ]
-    class_flags = {"has_read_object_any": True}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {"has_read_object_any": True}
     class_code = None
 
 
@@ -351,7 +369,13 @@ class Model_TTree_v18(uproot.behaviors.TTree.TTree, uproot.model.VersionedModel)
 
     behaviors = (uproot.behaviors.TTree.TTree,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -453,7 +477,7 @@ in file {self.file.file_path}"""
             )
 
     @property
-    def member_names(self):
+    def member_names(self) -> list[str]:  # type: ignore[override]
         minimal = [
             "fEntries",
             "fTotBytes",
@@ -483,7 +507,7 @@ in file {self.file.file_path}"""
             "fUserInfo",
             "fBranchRef",
         ]
-        if self._file.options["minimal_ttree_metadata"]:
+        if self.file.options["minimal_ttree_metadata"]:
             return minimal
         else:
             return minimal + extra
@@ -494,7 +518,7 @@ in file {self.file.file_path}"""
         ("TAttFill", 1),
         ("TAttMarker", 2),
     ]
-    class_flags = {"has_read_object_any": True}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {"has_read_object_any": True}
     class_code = None
 
 
@@ -510,7 +534,13 @@ class Model_TTree_v19(uproot.behaviors.TTree.TTree, uproot.model.VersionedModel)
 
     behaviors = (uproot.behaviors.TTree.TTree,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -625,7 +655,7 @@ in file {self.file.file_path}"""
             )
 
     @property
-    def member_names(self):
+    def member_names(self) -> list[str]:  # type: ignore[override]
         minimal = [
             "fEntries",
             "fTotBytes",
@@ -658,7 +688,7 @@ in file {self.file.file_path}"""
             "fUserInfo",
             "fBranchRef",
         ]
-        if self._file.options["minimal_ttree_metadata"]:
+        if self.file.options["minimal_ttree_metadata"]:
             return minimal
         else:
             return minimal + extra
@@ -669,7 +699,7 @@ in file {self.file.file_path}"""
         ("TAttFill", 1),
         ("TAttMarker", 2),
     ]
-    class_flags = {"has_read_object_any": True}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {"has_read_object_any": True}
     class_code = None
 
 
@@ -685,7 +715,13 @@ class Model_TTree_v20(uproot.behaviors.TTree.TTree, uproot.model.VersionedModel)
 
     behaviors = (uproot.behaviors.TTree.TTree,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -803,7 +839,7 @@ in file {self.file.file_path}"""
             )
 
     @property
-    def member_names(self):
+    def member_names(self) -> list[str]:  # type: ignore[override]
         minimal = [
             "fEntries",
             "fTotBytes",
@@ -837,7 +873,7 @@ in file {self.file.file_path}"""
             "fUserInfo",
             "fBranchRef",
         ]
-        if self._file.options["minimal_ttree_metadata"]:
+        if self.file.options["minimal_ttree_metadata"]:
             return minimal
         else:
             return minimal + extra
@@ -848,7 +884,7 @@ in file {self.file.file_path}"""
         ("TAttFill", 2),
         ("TAttMarker", 2),
     ]
-    class_flags = {"has_read_object_any": True}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {"has_read_object_any": True}
     class_code = None
 
     class_rawstreamers = (
@@ -892,7 +928,13 @@ class Model_ROOT_3a3a_TIOFeatures(uproot.model.Model):
     A versionless :doc:`uproot.model.Model` for ``ROOT::TIOFeatures``.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -915,7 +957,13 @@ class Model_TTree_NumEntries(uproot.model.Model):
     A helper :doc:`uproot.model.Model` for :doc:`uproot.num_entries`.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -931,7 +979,7 @@ in file {self.file.file_path}"""
         cursor.skip_after(self)
 
     @property
-    def member_names(self):
+    def member_names(self) -> list[str]:  # type: ignore[override]
         return ["fEntries"]
 
     base_names_versions = [
@@ -942,7 +990,7 @@ in file {self.file.file_path}"""
     ]
 
 
-def num_entries(paths):
+def num_entries(paths: typing.Any) -> Iterator[tuple[str, str | None, int]]:
     """
     Args:
         paths (str): The filesystem path or remote URL of

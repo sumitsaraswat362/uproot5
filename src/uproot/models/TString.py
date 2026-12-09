@@ -8,8 +8,17 @@ from __future__ import annotations
 
 __lazy_modules__ = {"uproot._awkwardforth"}
 
+from typing import TYPE_CHECKING, Any
+
 import uproot
 import uproot._awkwardforth
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, MutableMapping
+
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
 
 
 class Model_TString(uproot.model.Model, str):
@@ -19,10 +28,24 @@ class Model_TString(uproot.model.Model, str):
     This is also a Python ``str`` (string).
     """
 
-    def read_numbytes_version(self, chunk, cursor, context):
+    if TYPE_CHECKING:
+        _data: str
+
+    def read_numbytes_version(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+    ) -> None:
         pass
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if self.is_memberwise:  # pragma: no cover  (always False: no header read)
             raise NotImplementedError(
                 f"""memberwise serialization of {type(self).__name__}
@@ -61,7 +84,13 @@ in file {self.file.file_path}"""
 
         self._data = cursor.string(chunk, context)
 
-    def postprocess(self, chunk, cursor, context, file):
+    def postprocess(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> Model_TString:
         out = Model_TString(self._data)
         out._cursor = self._cursor
         out._file = self._file
@@ -72,26 +101,30 @@ in file {self.file.file_path}"""
         out._instance_version = self._instance_version
         return out
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self.class_version is None:
             version = ""
         else:
             version = f" (version {self.class_version})"
         return f"<{self.classname}{version} {str.__repr__(self)} at 0x{id(self):012x}>"
 
-    def tojson(self):
+    def tojson(self) -> str:
         return str(self)
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls, file: uproot.reading.ReadOnlyFile, context: Mapping[str, Any]
+    ) -> Any:
         return uproot.containers.AsString(False, typename="TString").awkward_form(
-            file, context
+            file, dict(context)
         )
 
     writable = True
     _is_memberwise = False
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self, out: list[bytes], header: bool, name: str | None, tobject_flags: int
+    ) -> None:
         import uproot.writing._cascade
 
         where = len(out)

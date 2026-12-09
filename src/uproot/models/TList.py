@@ -8,18 +8,32 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any
 
 import uproot
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, MutableMapping
+
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
 
 _tlist_format1 = struct.Struct(">i")
 
 
-class Model_TList(uproot.model.Model, Sequence):
+class Model_TList(uproot.model.Model, Sequence[Any]):
     """
     A versionless :doc:`uproot.model.Model` for ``TList``.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -42,10 +56,10 @@ in file {self.file.file_path}"""
         self._members["fName"] = cursor.string(chunk, context)
         self._members["fSize"] = cursor.field(chunk, _tlist_format1, context)
 
-        self._starts = []
-        self._data = []
-        self._options = []
-        self._stops = []
+        self._starts: list[int] = []
+        self._data: list[Any] = []
+        self._options: list[bytes] = []
+        self._stops: list[int] = []
         for _ in range(self._members["fSize"]):
             self._starts.append(cursor.index)
             item = uproot.deserialization.read_object_any(
@@ -55,24 +69,24 @@ in file {self.file.file_path}"""
             self._options.append(cursor.bytestring(chunk, context))
             self._stops.append(cursor.index)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self.class_version is None:
             version = ""
         else:
             version = f" (version {self.class_version})"
         return f"<{self.classname}{version} of {len(self)} items at 0x{id(self):012x}>"
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: Any) -> Any:
         return self._data[where]
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._data)
 
     @property
-    def byte_ranges(self):
+    def byte_ranges(self) -> Iterator[tuple[int, int]]:
         return zip(self._starts, self._stops, strict=True)
 
-    def tojson(self):
+    def tojson(self) -> dict[str, Any]:
         return {
             "_typename": "TList",
             "name": "TList",
@@ -82,11 +96,13 @@ in file {self.file.file_path}"""
 
     writable = True
 
-    def _to_writable_postprocess(self, original):
+    def _to_writable_postprocess(self, original: Any) -> None:
         self._data = original._data
         self._options = original._options
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self, out: list[bytes], header: bool, name: str | None, tobject_flags: int
+    ) -> None:
         assert (
             self._members["fSize"] == len(self._data) == len(self._options)
         ), "Fatal error in TList serialization."

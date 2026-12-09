@@ -9,18 +9,32 @@ from __future__ import annotations
 __lazy_modules__ = {"uproot.models.TObjArray"}
 
 from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import uproot.models.TObjArray
 
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping
 
-class Model_TClonesArray(uproot.model.VersionedModel, Sequence):
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
+
+
+class Model_TClonesArray(uproot.model.VersionedModel, Sequence[Any]):
     """
     A versionless :doc:`uproot.model.Model` for ``TObjArray``.
 
     This also satisfies Python's abstract ``Sequence`` protocol.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -47,7 +61,7 @@ class Model_TClonesArray(uproot.model.VersionedModel, Sequence):
             i = classname_and_version.index(";")
         except ValueError:
             self._item_classname = classname_and_version
-            self._item_classversion = "max"
+            self._item_classversion: int | str = "max"
         else:
             self._item_classname = classname_and_version[:i]
             self._item_classversion = int(classname_and_version[i + 1 :])
@@ -60,7 +74,7 @@ class Model_TClonesArray(uproot.model.VersionedModel, Sequence):
             chunk, uproot.models.TObjArray._tobjarray_format1, context
         )
 
-        self._data = []
+        self._data: list[Any] = []
         for _ in range(self._members["fSize"]):
             if cursor.byte(chunk, context) != 0:
                 self._data.append(
@@ -68,26 +82,26 @@ class Model_TClonesArray(uproot.model.VersionedModel, Sequence):
                 )
 
     @property
-    def item_classname(self):
+    def item_classname(self) -> str:
         return self._item_classname
 
     @property
-    def item_classversion(self):
+    def item_classversion(self) -> int | str:
         return self._item_classversion
 
     @property
-    def item_class(self):
+    def item_class(self) -> Any:
         return self._members["fClass"]
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: Any) -> Any:
         return self._data[where]
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._data)
 
-    base_names_versions = [("TObjArray", 3)]
-    member_names = []
-    class_flags = {}
+    base_names_versions: ClassVar[list[tuple[str, int]]] = [("TObjArray", 3)]
+    member_names: ClassVar[list[str]] = []
+    class_flags: ClassVar[dict[str, Any]] = {}
 
 
 uproot.classes["TClonesArray"] = Model_TClonesArray

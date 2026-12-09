@@ -9,10 +9,19 @@ from __future__ import annotations
 import struct
 from collections import namedtuple
 from enum import Enum
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy
 
 import uproot
+
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping
+
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
+    from uproot._typing import NDArrayAny
 
 _tdataset_format1 = struct.Struct(">I")
 
@@ -22,7 +31,13 @@ class Model_TDataSet(uproot.model.Model):
     A :doc:`uproot.model.Model` for ``TDataSet``.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -50,11 +65,11 @@ in file {self.file.file_path}"""
             chunk, cursor, context, file, self._file, self.concrete
         )
 
-    base_names_versions = [
+    base_names_versions: ClassVar[list[tuple[str, int]]] = [
         ("TNamed", 1),
     ]
-    member_names = ["fParent", "fList"]
-    class_flags = {}
+    member_names: ClassVar[list[str]] = ["fParent", "fList"]
+    class_flags: ClassVar[dict[str, Any]] = {}
     class_code = None
 
 
@@ -115,7 +130,13 @@ class Model_TTableDescriptor_v4(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TTableDescriptor`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -142,7 +163,7 @@ in file {self.file.file_path}"""
             self._members["fSize"],
         ) = cursor.fields(chunk, _ttabledescriptor4_format1, context)
 
-        self._columns = []
+        self._columns: list[Any] = []
         for _ in range(self._members["fMaxIndex"]):
             column = tableDescriptor_st(
                 *cursor.fields(chunk, struct.Struct(">32s3iiiiii"), context)
@@ -175,7 +196,13 @@ class Model_TTable_v4(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TTable`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -212,11 +239,11 @@ in file {self.file.file_path}"""
             chunk, self._members["fSize"] * self._members["fMaxIndex"], context
         )
 
-        def getFormat(col):
-            dtype = _dtype[col.fType]
+        def getFormat(col: Any) -> Any:
+            dt: Any = _dtype[col.fType]
             if col.fDimensions:
-                dtype = (dtype, (col.fSize // _dtype[col.fType].itemsize,))
-            return dtype
+                dt = (dt, (col.fSize // dt.itemsize,))
+            return dt
 
         dtype = numpy.dtype(
             {
@@ -229,7 +256,7 @@ in file {self.file.file_path}"""
         self._data = numpy.frombuffer(buf, dtype=dtype)
 
     @property
-    def data(self):
+    def data(self) -> NDArrayAny:
         view = self._data.view()
         view.flags.writeable = False
         return view

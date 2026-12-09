@@ -1095,7 +1095,7 @@ class HasBranches(Mapping[str, Any]):
     """
 
     if TYPE_CHECKING:
-        _file: uproot.reading.ReadOnlyFile
+        _file: uproot.reading.CommonFileMethods | None
         _parent: Any
         _lookup: dict[str, TBranch]
 

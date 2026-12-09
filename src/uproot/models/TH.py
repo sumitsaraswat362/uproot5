@@ -6,9 +6,15 @@ This module defines versioned models for ``TLeaf`` and its subclasses.
 
 from __future__ import annotations
 
-__lazy_modules__ = {"uproot._util", "uproot.deserialization", "uproot.serialization"}
+__lazy_modules__ = {
+    "typing",
+    "uproot._util",
+    "uproot.deserialization",
+    "uproot.serialization",
+}
 
 import struct
+import typing
 
 import numpy
 
@@ -24,6 +30,11 @@ import uproot.behaviors.TProfile3D
 import uproot.deserialization
 import uproot.model
 import uproot.serialization
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping, MutableMapping
+
+    import awkward
 
 _rawstreamer_TCollection_v3 = (
     None,
@@ -152,7 +163,13 @@ class Model_TAxis_v10(uproot.behaviors.TAxis.TAxis, uproot.model.VersionedModel)
     A :doc:`uproot.model.VersionedModel` for ``TAxis`` version 10.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -206,7 +223,14 @@ in file {self.file.file_path}"""
             chunk, cursor, context, file, self._file, self
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TNamed", 1).read(
@@ -278,14 +302,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -327,14 +358,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -402,15 +437,21 @@ in file {self.file.file_path}"""
         "fLabels",
         "fModLabs",
     ]
-    class_flags = {"has_read_object_any": True}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {"has_read_object_any": True}
 
     writable = True
 
-    def _to_writable_postprocess(self, original):
+    def _to_writable_postprocess(self, original: typing.Any) -> None:
         if "fModLabs" not in self._members:
             self._members["fModLabs"] = None
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         import uproot.serialization
 
         where = len(out)
@@ -456,7 +497,13 @@ class Model_TH1_v8(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH1`` version 8.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -544,7 +591,7 @@ in file {self.file.file_path}"""
         )
         self._members["fBufferSize"] = cursor.field(chunk, self._format2, context)
         if context.get("speedbump", True):
-            self._speedbump1 = cursor.byte(chunk, context)
+            self._speedbump1: typing.Any = cursor.byte(chunk, context)
         else:
             self._speedbump1 = None
         tmp = self._dtype0
@@ -556,7 +603,14 @@ in file {self.file.file_path}"""
             self._members["fStatOverflows"],
         ) = cursor.fields(chunk, self._format3, context)
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TNamed", 1).read(
@@ -699,14 +753,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -803,14 +864,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import ListOffsetForm, RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -958,16 +1023,22 @@ in file {self.file.file_path}"""
         "fBinStatErrOpt",
         "fStatOverflows",
     ]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     writable = True
 
-    def _to_writable_postprocess(self, original):
+    def _to_writable_postprocess(self, original: typing.Any) -> None:
         self._speedbump1 = getattr(original, "_speedbump1", b"\x00")
         if "fStatOverflows" not in self._members:
             self._members["fStatOverflows"] = 0
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, name, tobject_flags | uproot.const.kMustCleanup)
@@ -1034,7 +1105,13 @@ class Model_TH2_v5(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH2`` version 5.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -1060,7 +1137,14 @@ in file {self.file.file_path}"""
             self._members["fTsumwxy"],
         ) = cursor.fields(chunk, self._format0, context)
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH1", 8).read(
@@ -1092,14 +1176,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -1117,14 +1208,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -1163,11 +1258,17 @@ in file {self.file.file_path}"""
     _format_memberwise3 = struct.Struct(">d")
     base_names_versions = [("TH1", 8)]
     member_names = ["fScalefactor", "fTsumwy", "fTsumwy2", "fTsumwxy"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
 
         for x in self._bases:
@@ -1200,7 +1301,13 @@ class Model_TH3_v6(uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH3`` version 6.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -1240,7 +1347,14 @@ in file {self.file.file_path}"""
             self._members["fTsumwyz"],
         ) = cursor.fields(chunk, self._format0, context)
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH1", 8).read(
@@ -1296,14 +1410,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -1329,14 +1450,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -1399,11 +1524,17 @@ in file {self.file.file_path}"""
         "fTsumwxz",
         "fTsumwyz",
     ]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, name, tobject_flags)
@@ -1438,7 +1569,13 @@ class Model_TH1C_v3(uproot.behaviors.TH1.TH1, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH1C`` version 3.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -1469,7 +1606,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH1", 8).read(
@@ -1497,14 +1641,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -1523,14 +1674,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -1555,8 +1710,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH1", 8), ("TArrayC", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TCollection_v3,
@@ -1581,7 +1736,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -1605,7 +1766,13 @@ class Model_TH1D_v3(uproot.behaviors.TH1.TH1, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH1D`` version 3.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -1636,7 +1803,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH1", 8).read(
@@ -1664,14 +1838,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -1690,14 +1871,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -1722,8 +1907,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH1", 8), ("TArrayD", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TCollection_v3,
@@ -1743,7 +1928,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -1767,7 +1958,13 @@ class Model_TH1F_v3(uproot.behaviors.TH1.TH1, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH1F`` version 3.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -1798,7 +1995,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH1", 8).read(
@@ -1826,14 +2030,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -1852,14 +2063,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -1884,8 +2099,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH1", 8), ("TArrayF", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TCollection_v3,
@@ -1905,7 +2120,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -1929,7 +2150,13 @@ class Model_TH1I_v3(uproot.behaviors.TH1.TH1, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH1I`` version 3.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -1960,7 +2187,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH1", 8).read(
@@ -1988,14 +2222,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -2014,14 +2255,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -2046,8 +2291,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH1", 8), ("TArrayI", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TCollection_v3,
@@ -2072,7 +2317,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -2096,7 +2347,13 @@ class Model_TH1S_v3(uproot.behaviors.TH1.TH1, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH1S`` version 3.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -2127,7 +2384,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH1", 8).read(
@@ -2155,14 +2419,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -2181,14 +2452,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -2213,8 +2488,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH1", 8), ("TArrayS", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TCollection_v3,
@@ -2239,7 +2514,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -2263,7 +2544,13 @@ class Model_TH2C_v4(uproot.behaviors.TH2.TH2, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH2C`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -2294,7 +2581,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH2", 5).read(
@@ -2322,14 +2616,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -2348,14 +2649,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -2380,8 +2685,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH2", 5), ("TArrayC", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TCollection_v3,
@@ -2407,7 +2712,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -2431,7 +2742,13 @@ class Model_TH2D_v4(uproot.behaviors.TH2.TH2, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH2D`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -2462,7 +2779,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH2", 5).read(
@@ -2490,14 +2814,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -2516,14 +2847,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -2548,8 +2883,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH2", 5), ("TArrayD", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TCollection_v3,
@@ -2570,7 +2905,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -2594,7 +2935,13 @@ class Model_TH2F_v4(uproot.behaviors.TH2.TH2, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH2F`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -2625,7 +2972,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH2", 5).read(
@@ -2653,14 +3007,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -2679,14 +3040,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -2711,8 +3076,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH2", 5), ("TArrayF", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TCollection_v3,
@@ -2738,7 +3103,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -2762,7 +3133,13 @@ class Model_TH2I_v4(uproot.behaviors.TH2.TH2, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH2I`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -2793,7 +3170,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH2", 5).read(
@@ -2821,14 +3205,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -2847,14 +3238,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -2879,8 +3274,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH2", 5), ("TArrayI", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TCollection_v3,
@@ -2906,7 +3301,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -2930,7 +3331,13 @@ class Model_TH2S_v4(uproot.behaviors.TH2.TH2, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH2S`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -2961,7 +3368,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH2", 5).read(
@@ -2989,14 +3403,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -3015,14 +3436,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -3047,8 +3472,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH2", 5), ("TArrayS", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TCollection_v3,
@@ -3074,7 +3499,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -3098,7 +3529,13 @@ class Model_TH3C_v4(uproot.behaviors.TH3.TH3, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH3C`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -3129,7 +3566,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH3", 6).read(
@@ -3157,14 +3601,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -3183,14 +3634,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -3215,8 +3670,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH3", 6), ("TArrayC", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TAtt3D_v1,
@@ -3243,7 +3698,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -3267,7 +3728,13 @@ class Model_TH3D_v4(uproot.behaviors.TH3.TH3, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH3D`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -3298,7 +3765,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH3", 6).read(
@@ -3326,14 +3800,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -3352,14 +3833,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -3384,8 +3869,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH3", 6), ("TArrayD", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TAtt3D_v1,
@@ -3407,7 +3892,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -3431,7 +3922,13 @@ class Model_TH3F_v4(uproot.behaviors.TH3.TH3, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH3F`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -3462,7 +3959,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH3", 6).read(
@@ -3490,14 +3994,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -3516,14 +4027,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -3548,8 +4063,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH3", 6), ("TArrayF", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TAtt3D_v1,
@@ -3576,7 +4091,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -3600,7 +4121,13 @@ class Model_TH3I_v4(uproot.behaviors.TH3.TH3, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH3I`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -3631,7 +4158,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH3", 6).read(
@@ -3659,14 +4193,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -3685,14 +4226,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -3717,8 +4262,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH3", 6), ("TArrayI", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TAtt3D_v1,
@@ -3745,7 +4290,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -3769,7 +4320,13 @@ class Model_TH3S_v4(uproot.behaviors.TH3.TH3, uproot.model.VersionedModel):
     A :doc:`uproot.model.VersionedModel` for ``TH3S`` version 4.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -3800,7 +4357,14 @@ in file {self.file.file_path}"""
             )
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH3", 6).read(
@@ -3828,14 +4392,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -3854,14 +4425,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -3886,8 +4461,8 @@ in file {self.file.file_path}"""
         )
 
     base_names_versions = [("TH3", 6), ("TArrayS", 1)]
-    member_names = []
-    class_flags = {}
+    member_names: typing.ClassVar[list[str]] = []
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TAtt3D_v1,
@@ -3914,7 +4489,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         self._bases[0]._serialize(out, True, name, tobject_flags)
         self._bases[1]._serialize(out, False, name, tobject_flags)
@@ -3940,7 +4521,13 @@ class Model_TProfile_v7(
     A :doc:`uproot.model.VersionedModel` for ``TProfile`` version 7.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -3973,7 +4560,14 @@ in file {self.file.file_path}"""
             chunk, cursor, context, file, self._file, self.concrete
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH1D", 3).read(
@@ -4017,14 +4611,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -4059,14 +4660,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -4119,7 +4724,7 @@ in file {self.file.file_path}"""
         "fTsumwy2",
         "fBinSumw2",
     ]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TCollection_v3,
@@ -4145,7 +4750,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, name, tobject_flags)
@@ -4182,7 +4793,13 @@ class Model_TProfile2D_v8(
     A :doc:`uproot.model.VersionedModel` for ``TProfile2D`` version 8.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -4215,7 +4832,14 @@ in file {self.file.file_path}"""
             chunk, cursor, context, file, self._file, self.concrete
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH2D", 4).read(
@@ -4259,14 +4883,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -4301,14 +4932,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -4361,7 +4996,7 @@ in file {self.file.file_path}"""
         "fTsumwz2",
         "fBinSumw2",
     ]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TCollection_v3,
@@ -4388,7 +5023,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, name, tobject_flags)
@@ -4426,7 +5067,13 @@ class Model_TProfile3D_v8(
     A :doc:`uproot.model.VersionedModel` for ``TProfile3D`` version 8.
     """
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -4459,7 +5106,14 @@ in file {self.file.file_path}"""
             chunk, cursor, context, file, self._file, self.concrete
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TH3D", 4).read(
@@ -4503,14 +5157,21 @@ in file {self.file.file_path}"""
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> uproot.interpretation.objects.AsStridedObjects:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -4545,14 +5206,18 @@ in file {self.file.file_path}"""
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -4605,7 +5270,7 @@ in file {self.file.file_path}"""
         "fTsumwt2",
         "fBinSumw2",
     ]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         _rawstreamer_TAtt3D_v1,
@@ -4633,7 +5298,13 @@ in file {self.file.file_path}"""
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, name, tobject_flags)

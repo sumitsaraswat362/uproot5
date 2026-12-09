@@ -20,6 +20,7 @@ __lazy_modules__ = {
 }
 
 import struct
+from typing import TYPE_CHECKING, Any
 
 import numpy
 
@@ -31,6 +32,14 @@ import uproot.deserialization
 import uproot.model
 import uproot.models.TH
 import uproot.serialization
+
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping
+
+    import uproot.reading
+    import uproot.source.chunk
+    import uproot.source.cursor
+    from uproot._typing import NDArrayAny
 
 _rawstreamer_TEfficiency_v2 = (
     None,
@@ -59,7 +68,14 @@ _format_short = struct.Struct(">h")
 _tefficiency_bits_mask = (1 << 14) | (1 << 15) | (1 << 16) | (1 << 17) | (1 << 18)
 
 
-def _read_beta_bin_params(chunk, cursor, context, file, selffile, parent):
+def _read_beta_bin_params(
+    chunk: uproot.source.chunk.Chunk,
+    cursor: uproot.source.cursor.Cursor,
+    context: MutableMapping[str, Any],
+    file: uproot.reading.ReadOnlyFile,
+    selffile: uproot.reading.CommonFileMethods,
+    parent: Any,
+) -> NDArrayAny:
     start_cursor = cursor.copy()
     num_bytes, _, is_memberwise = uproot.deserialization.numbytes_version(
         chunk, cursor, context
@@ -114,7 +130,7 @@ def _read_beta_bin_params(chunk, cursor, context, file, selffile, parent):
     return out
 
 
-def _serialize_beta_bin_params(out, params):
+def _serialize_beta_bin_params(out: list[bytes], params: Any) -> None:
     params = numpy.asarray(params)
     if params.dtype.names is None:
         params = numpy.asarray(params, dtype=numpy.float64).reshape(-1, 2)
@@ -146,7 +162,13 @@ class Model_TEfficiency_v2(
 
     behaviors = (uproot.behaviors.TEfficiency.TEfficiency,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -169,7 +191,7 @@ class Model_TEfficiency_v2(
             chunk, _format_double2, context
         )
         self._members["fBeta_bin_params"] = _read_beta_bin_params(
-            chunk, cursor, context, file, self._file, self.concrete
+            chunk, cursor, context, file, self.file, self.concrete
         )
         self._members["fConfLevel"] = cursor.field(chunk, _format_double, context)
         self._members["fFunctions"] = file.class_named("TList").read(
@@ -218,7 +240,7 @@ class Model_TEfficiency_v2(
     writable = True
 
     @property
-    def class_rawstreamers(self):
+    def class_rawstreamers(self) -> tuple[Any, ...]:  # type: ignore[override]
         """
         The streamers needed to write this ``TEfficiency``, including those of
         its passed and total histograms (whose classes vary).
@@ -237,12 +259,15 @@ class Model_TEfficiency_v2(
                 out.append(rawstreamer)
         return tuple(out)
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self, out: list[bytes], header: bool, name: str | None, tobject_flags: int
+    ) -> None:
         where = len(out)
 
         # TEfficiency stores its options (Bayesian, weights, ...) in TObject::fBits
-        tobject_flags = numpy.uint32(tobject_flags) | numpy.uint32(
-            self.member("@fBits") & _tefficiency_bits_mask
+        tobject_flags = int(
+            numpy.uint32(tobject_flags)
+            | numpy.uint32(self.member("@fBits") & _tefficiency_bits_mask)
         )
         for x in self._bases:
             x._serialize(out, True, name, tobject_flags)

@@ -188,7 +188,6 @@ module = [
   "uproot",
   "uproot._dask",
   "uproot._graphed",
-  "uproot.models.*",
   "uproot.writing.*"
 ]
 

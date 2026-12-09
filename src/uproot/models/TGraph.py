@@ -6,9 +6,15 @@ This module defines versioned models for ``TLeaf`` and its subclasses.
 
 from __future__ import annotations
 
-__lazy_modules__ = {"uproot._util", "uproot.deserialization", "uproot.serialization"}
+__lazy_modules__ = {
+    "typing",
+    "uproot._util",
+    "uproot.deserialization",
+    "uproot.serialization",
+}
 
 import struct
+import typing
 
 import numpy
 
@@ -21,6 +27,11 @@ import uproot.deserialization
 import uproot.model
 import uproot.models.TH
 import uproot.serialization
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Mapping, MutableMapping
+
+    import awkward
 
 _rawstreamer_TGraph_v4 = (
     None,
@@ -37,7 +48,13 @@ class Model_TGraph_v4(uproot.behaviors.TGraph.TGraph, uproot.model.VersionedMode
 
     behaviors = (uproot.behaviors.TGraph.TGraph,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -107,7 +124,14 @@ class Model_TGraph_v4(uproot.behaviors.TGraph.TGraph, uproot.model.VersionedMode
             chunk, self._format1, context
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TNamed", 1).read(
@@ -193,14 +217,21 @@ class Model_TGraph_v4(uproot.behaviors.TGraph.TGraph, uproot.model.VersionedMode
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> typing.NoReturn:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -230,14 +261,18 @@ class Model_TGraph_v4(uproot.behaviors.TGraph.TGraph, uproot.model.VersionedMode
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import ListOffsetForm, RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -308,7 +343,7 @@ class Model_TGraph_v4(uproot.behaviors.TGraph.TGraph, uproot.model.VersionedMode
         "fMinimum",
         "fMaximum",
     ]
-    class_flags = {"has_read_object_any": True}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {"has_read_object_any": True}
 
     class_rawstreamers = (
         uproot.models.TH._rawstreamer_THashList_v0,
@@ -329,7 +364,13 @@ class Model_TGraph_v4(uproot.behaviors.TGraph.TGraph, uproot.model.VersionedMode
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         where = len(out)
         for x in self._bases:
             x._serialize(out, True, name, tobject_flags)
@@ -368,7 +409,13 @@ class Model_TGraphErrors_v3(
 
     behaviors = (uproot.behaviors.TGraphErrors.TGraphErrors,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -399,7 +446,14 @@ class Model_TGraphErrors_v3(
             chunk, self.member("fNpoints"), tmp, context
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TGraph", 4).read(
@@ -429,14 +483,21 @@ class Model_TGraphErrors_v3(
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> typing.NoReturn:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -450,14 +511,18 @@ class Model_TGraphErrors_v3(
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import ListOffsetForm, RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -489,7 +554,7 @@ class Model_TGraphErrors_v3(
     _dtype1 = numpy.dtype(">f8")
     base_names_versions = [("TGraph", 4)]
     member_names = ["fEX", "fEY"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         uproot.models.TH._rawstreamer_THashList_v0,
@@ -516,7 +581,13 @@ class Model_TGraphErrors_v3(
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         for x in self._bases:
             x._serialize(out, True, name, tobject_flags)
         raise NotImplementedError("FIXME")
@@ -539,7 +610,13 @@ class Model_TGraphAsymmErrors_v3(
 
     behaviors = (uproot.behaviors.TGraphAsymmErrors.TGraphAsymmErrors,)
 
-    def read_members(self, chunk, cursor, context, file):
+    def read_members(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> None:
         if uproot._awkwardforth.get_forth_obj(context) is not None:
             raise uproot.interpretation.objects.CannotBeForth()
         if self.is_memberwise:
@@ -582,7 +659,14 @@ class Model_TGraphAsymmErrors_v3(
             chunk, self.member("fNpoints"), tmp, context
         )
 
-    def read_member_n(self, chunk, cursor, context, file, member_index):
+    def read_member_n(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, typing.Any],
+        file: uproot.reading.ReadOnlyFile,
+        member_index: int,
+    ) -> None:
         if member_index == 0:
             self._bases.append(
                 file.class_named("TGraph", 4).read(
@@ -626,14 +710,21 @@ class Model_TGraphAsymmErrors_v3(
 
     @classmethod
     def strided_interpretation(
-        cls, file, header=False, tobject_header=True, breadcrumbs=(), original=None
-    ):
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        header: bool = False,
+        tobject_header: bool = True,
+        breadcrumbs: tuple[type[typing.Any], ...] = (),
+        original: typing.Any = None,
+    ) -> typing.NoReturn:
         if cls in breadcrumbs:
             raise uproot.interpretation.objects.CannotBeStrided(
                 "classes that can contain members of the same type cannot be strided because the depth of instances is unbounded"
             )
         breadcrumbs = (*breadcrumbs, cls)
-        members = [(None, None)]
+        members: list[tuple[str | None, numpy.dtype[typing.Any] | typing.Any]] = [
+            (None, None)
+        ]
         if header:
             members.append(("@num_bytes", numpy.dtype(">u4")))
             members.append(("@instance_version", numpy.dtype(">u2")))
@@ -647,14 +738,18 @@ class Model_TGraphAsymmErrors_v3(
         )
 
     @classmethod
-    def awkward_form(cls, file, context):
+    def awkward_form(
+        cls,
+        file: uproot.reading.ReadOnlyFile,
+        context: Mapping[str, typing.Any],
+    ) -> awkward.forms.RecordForm:
         from awkward.forms import ListOffsetForm, RecordForm
 
         if cls in context["breadcrumbs"]:
             raise uproot.interpretation.objects.CannotBeAwkward(
                 "classes that can contain members of the same type cannot be Awkward Arrays because the depth of instances is unbounded"
             )
-        context = context.copy()
+        context = dict(context)
         context["breadcrumbs"] = context["breadcrumbs"] + (cls,)
         contents = {}
         if context["header"]:
@@ -696,7 +791,7 @@ class Model_TGraphAsymmErrors_v3(
     _dtype3 = numpy.dtype(">f8")
     base_names_versions = [("TGraph", 4)]
     member_names = ["fEXlow", "fEXhigh", "fEYlow", "fEYhigh"]
-    class_flags = {}
+    class_flags: typing.ClassVar[dict[str, typing.Any]] = {}
 
     class_rawstreamers = (
         uproot.models.TH._rawstreamer_THashList_v0,
@@ -723,7 +818,13 @@ class Model_TGraphAsymmErrors_v3(
     )
     writable = True
 
-    def _serialize(self, out, header, name, tobject_flags):
+    def _serialize(
+        self,
+        out: list[bytes],
+        header: bool,
+        name: str | None,
+        tobject_flags: int,
+    ) -> None:
         for x in self._bases:
             x._serialize(out, True, name, tobject_flags)
         raise NotImplementedError("FIXME")
