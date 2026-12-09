@@ -9,9 +9,17 @@ from __future__ import annotations
 
 __lazy_modules__ = {"numpy"}
 
+from typing import TYPE_CHECKING, Literal, cast, overload
+
 import numpy
 
 import uproot
+import uproot.behaviors.TH1
+
+if TYPE_CHECKING:
+    import uproot.behaviors.TAxis
+    import uproot.models.TArray
+    from uproot._typing import NDArrayAny
 
 
 class TH3(uproot.behaviors.TH1.Histogram):
@@ -23,26 +31,36 @@ class TH3(uproot.behaviors.TH1.Histogram):
     no_inherit = (uproot.behaviors.TH1.TH1,)
 
     @property
-    def axes(self):
-        return (self.member("fXaxis"), self.member("fYaxis"), self.member("fZaxis"))
+    def axes(
+        self,
+    ) -> tuple[
+        uproot.behaviors.TAxis.TAxis,
+        uproot.behaviors.TAxis.TAxis,
+        uproot.behaviors.TAxis.TAxis,
+    ]:
+        return (
+            cast("uproot.behaviors.TAxis.TAxis", self.member("fXaxis")),
+            cast("uproot.behaviors.TAxis.TAxis", self.member("fYaxis")),
+            cast("uproot.behaviors.TAxis.TAxis", self.member("fZaxis")),
+        )
 
-    def axis(self, axis):
+    def axis(self, axis: int | str) -> uproot.behaviors.TAxis.TAxis:
         if axis == 0 or axis == -3 or axis == "x":
-            return self.member("fXaxis")
+            return cast("uproot.behaviors.TAxis.TAxis", self.member("fXaxis"))
         elif axis == 1 or axis == -2 or axis == "y":
-            return self.member("fYaxis")
+            return cast("uproot.behaviors.TAxis.TAxis", self.member("fYaxis"))
         elif axis == 2 or axis == -1 or axis == "z":
-            return self.member("fZaxis")
+            return cast("uproot.behaviors.TAxis.TAxis", self.member("fZaxis"))
         else:
             raise ValueError(
                 "axis must be 0 (-3), 1 (-2), 2 (-1) or 'x', 'y', 'z' for a TH3"
             )
 
     @property
-    def kind(self):
+    def kind(self) -> Literal["COUNT"]:
         return "COUNT"
 
-    def values(self, flow=False):
+    def values(self, flow: bool = False) -> NDArrayAny:
         if hasattr(self, "_values"):
             values = self._values
         else:
@@ -62,7 +80,7 @@ class TH3(uproot.behaviors.TH1.Histogram):
         else:
             return values[1:-1, 1:-1, 1:-1]
 
-    def _values_variances(self, flow):
+    def _values_variances(self, flow: bool) -> tuple[NDArrayAny, NDArrayAny]:
         values = self.values(flow=True)
 
         if hasattr(self, "_variances"):
@@ -85,7 +103,35 @@ class TH3(uproot.behaviors.TH1.Histogram):
         else:
             return values[1:-1, 1:-1, 1:-1], variances[1:-1, 1:-1, 1:-1]
 
-    def to_numpy(self, flow=False, dd=False):
+    @overload
+    def to_numpy(
+        self, flow: bool = False, dd: Literal[False] = False
+    ) -> tuple[NDArrayAny, NDArrayAny, NDArrayAny, NDArrayAny]: ...
+
+    @overload
+    def to_numpy(
+        self, flow: bool = False, *, dd: Literal[True]
+    ) -> tuple[NDArrayAny, tuple[NDArrayAny, NDArrayAny, NDArrayAny]]: ...
+
+    @overload
+    def to_numpy(
+        self, flow: bool, dd: Literal[True]
+    ) -> tuple[NDArrayAny, tuple[NDArrayAny, NDArrayAny, NDArrayAny]]: ...
+
+    @overload
+    def to_numpy(
+        self, flow: bool = False, dd: bool = False
+    ) -> (
+        tuple[NDArrayAny, NDArrayAny, NDArrayAny, NDArrayAny]
+        | tuple[NDArrayAny, tuple[NDArrayAny, NDArrayAny, NDArrayAny]]
+    ): ...
+
+    def to_numpy(
+        self, flow: bool = False, dd: bool = False
+    ) -> (
+        tuple[NDArrayAny, NDArrayAny, NDArrayAny, NDArrayAny]
+        | tuple[NDArrayAny, tuple[NDArrayAny, NDArrayAny, NDArrayAny]]
+    ):
         """
         Args:
             flow (bool): If True, include underflow and overflow bins; otherwise,

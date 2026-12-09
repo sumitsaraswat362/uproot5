@@ -158,6 +158,8 @@ module = [
   "ROOT",
   "XRootD.*",
   "aiohttp.*",
+  "awkward",
+  "awkward.*",
   "awkward_forth.*",
   "awkward_pandas.*",
   "cppyy",
@@ -187,13 +189,9 @@ module = [
   "uproot._awkwardforth",
   "uproot._dask",
   "uproot._graphed",
-  "uproot.behaviors.*",
   "uproot.containers",
   "uproot.interpretation.*",
-  "uproot.language.*",
   "uproot.models.*",
-  "uproot.pyroot",
-  "uproot.reading",
   "uproot.writing.*"
 ]
 
@@ -203,6 +201,8 @@ ignore-missing-imports = [
   "XRootD",
   "XRootD.*",
   "aiohttp.*",
+  "awkward",
+  "awkward.*",
   "awkward_forth.*",
   "awkward_pandas",
   "awkward_pandas.*",

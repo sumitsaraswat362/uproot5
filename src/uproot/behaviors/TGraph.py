@@ -8,7 +8,12 @@ from __future__ import annotations
 
 __lazy_modules__ = {"numpy"}
 
+from typing import TYPE_CHECKING, Any, Literal, overload
+
 import numpy
+
+if TYPE_CHECKING:
+    from uproot._typing import NDArrayAny
 
 
 class TGraph:
@@ -18,11 +23,32 @@ class TGraph:
 
     # This is really just the `values` portion of TGraphAsymmErrors
 
-    def _normalize_array(self, key):
+    if TYPE_CHECKING:
+
+        def member(
+            self, name: str, all: bool = False, none_if_missing: bool = False
+        ) -> Any: ...
+
+    def _normalize_array(self, key: str) -> NDArrayAny:
         values = self.member(key)
         return numpy.asarray(values, dtype=values.dtype.newbyteorder("="))
 
-    def values(self, axis="both"):
+    @overload
+    def values(self, axis: Literal[0, -2, "x", 1, -1, "y"]) -> NDArrayAny: ...
+
+    @overload
+    def values(
+        self, axis: Literal["both"] = "both"
+    ) -> tuple[NDArrayAny, NDArrayAny]: ...
+
+    @overload
+    def values(
+        self, axis: int | str = "both"
+    ) -> NDArrayAny | tuple[NDArrayAny, NDArrayAny]: ...
+
+    def values(
+        self, axis: int | str = "both"
+    ) -> NDArrayAny | tuple[NDArrayAny, NDArrayAny]:
         """
         Args:
             axis (int or str): If ``0``, ``-2``, or ``"x"``, get the *x* axis.

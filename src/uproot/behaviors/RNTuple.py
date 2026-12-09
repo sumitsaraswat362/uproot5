@@ -26,6 +26,7 @@ import sys
 import warnings
 from collections.abc import Mapping
 from functools import partial
+from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
 import awkward as ak
 import numpy
@@ -41,8 +42,31 @@ from uproot.behaviors.TBranch import (
     iterate,  # noqa: F401
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Iterator, MutableMapping
 
-class HasFields(Mapping):
+    import uproot._util
+    import uproot.behaviors.TBranch
+    import uproot.const
+    import uproot.extras
+    import uproot.interpretation.library
+    import uproot.interpretation.numerical
+    import uproot.language
+    import uproot.models.RNTuple
+    import uproot.reading
+    from uproot._typing import (
+        AwkwardArray,
+        AwkwardForm,
+        ExecutorProtocol,
+        FilterLike,
+        LibraryLike,
+        NDArrayAny,
+        PandasDataFrame,
+        SupportsWrite,
+    )
+
+
+class HasFields(Mapping[str, Any]):
     """
     Abstract class of behaviors for anything that "has fields," namely
     :doc:`uproot.models.RNTuple.RNTuple` and
@@ -62,8 +86,36 @@ class HasFields(Mapping):
         my_rntuple["field\\subfield\\subsubfield"]
     """
 
+    if TYPE_CHECKING:
+        _ntuple: RNTuple
+        _fields: list[uproot.models.RNTuple.RField] | None
+        _num_entries: int | None
+        _path: str | None
+        _lookup: dict[str, uproot.models.RNTuple.RField] | None
+
+        @property
+        def name(self) -> str: ...
+
+        @property
+        def description(self) -> str: ...
+
+        @property
+        def parent(self) -> Any: ...
+
+        @property
+        def is_anonymous(self) -> bool: ...
+
+        @property
+        def in_variant(self) -> bool: ...
+
+        @property
+        def field_id(self) -> int: ...
+
+        @property
+        def typename(self) -> str: ...
+
     @property
-    def ntuple(self):
+    def ntuple(self) -> RNTuple:
         """
         The :doc:`uproot.models.RNTuple.RNTuple` that this
         :doc:`uproot.models.RNTuple.HasFields` is part of.
@@ -71,7 +123,7 @@ class HasFields(Mapping):
         return self._ntuple
 
     @property
-    def title(self):
+    def title(self) -> str:
         """
         The ``description``, under the name of the TBranch attribute it corresponds to, so that
         ``ak_add_doc={"__doc__": "title"}`` documents a TTree or an RNTuple.
@@ -79,7 +131,7 @@ class HasFields(Mapping):
         return self.description
 
     @property
-    def num_entries(self):
+    def num_entries(self) -> int:
         """
         The number of entries in the ``RNTuple``.
         """
@@ -90,7 +142,7 @@ class HasFields(Mapping):
         return self.ntuple.num_entries
 
     @property
-    def fields(self):
+    def fields(self) -> list[uproot.models.RNTuple.RField]:
         """
         The list of :doc:`uproot.models.RNTuple.RField` directly under
         this :doc:`uproot.models.RNTuple.RNTuple` or
@@ -109,7 +161,7 @@ class HasFields(Mapping):
                 # Look up the children in the parent-to-children map, which is
                 # built once per RNTuple: scanning all field records here would
                 # make listing all fields (e.g. keys(recursive=True)) O(N^2).
-                for i in rntuple._related_ids.get(self._fid, ()):
+                for i in rntuple._related_ids.get(cast(Any, self)._fid, ()):
                     if rntuple.all_fields[i].is_anonymous:
                         # for anonymous fields, we use their children instead
                         fields.extend(rntuple.all_fields[i].fields)
@@ -119,7 +171,7 @@ class HasFields(Mapping):
         return self._fields
 
     @property
-    def path(self):
+    def path(self) -> str | None:
         """
         The full path of the field in the :doc:`uproot.models.RNTuple.RNTuple`. When it is
         the ``RNTuple`` itself, this is ``"."``.
@@ -134,7 +186,7 @@ class HasFields(Mapping):
         if self._path is None:
             path = self.name
             parent = self.parent
-            field = self
+            field: Any = self
             while not isinstance(parent, uproot.behaviors.RNTuple.RNTuple):
                 if not parent.is_anonymous:
                     path = f"{parent.name}.{path}"
@@ -146,13 +198,13 @@ class HasFields(Mapping):
     def to_akform(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        ak_add_doc=False,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        ak_add_doc: bool | dict[str, str] = False,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        filter_branch=unset,
-    ):
+        filter_branch: Any = unset,
+    ) -> tuple[AwkwardForm, list[str] | None]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -187,7 +239,7 @@ class HasFields(Mapping):
         keys = _with_subfield_keys(self, keys)
         rntuple = self.ntuple
 
-        top_names = []
+        top_names: list[str] = []
         record_list = []
         if self is rntuple:
             field_path = None
@@ -197,7 +249,7 @@ class HasFields(Mapping):
                 if field.name in key_prefixes:
                     top_names.append(field.name)
                     record_list.append(
-                        rntuple._field_form(
+                        cast(Any, rntuple)._field_form(
                             field.field_id, key_prefixes, ak_add_doc=ak_add_doc
                         )
                     )
@@ -205,9 +257,9 @@ class HasFields(Mapping):
             # If it is a subfield of a collection or a std::array (a LEAF with a nonzero
             # repetition), we need to include the outermost one in the keys so that the
             # dimensions they add are not lost
-            path_keys = self.path.split(".")
+            path_keys = cast(str, self.path).split(".")
             top_collection = None
-            tmp_field = self.ntuple
+            tmp_field: Any = self.ntuple
             field_path = [self.name]
             for i, key in enumerate(path_keys):
                 tmp_field = tmp_field[key]
@@ -221,17 +273,20 @@ class HasFields(Mapping):
                     break
             # Always use the full path for keys
             # Also include the field itself
-            keys = [self.path] + [f"{self.path}.{k}" for k in keys]
+            self_path = cast(str, self.path)
+            keys = [self_path] + [f"{self_path}.{k}" for k in keys]
             if top_collection is None:
                 top_names.append(self.name)
                 record_list.append(
-                    rntuple.field_form(self.field_id, keys, ak_add_doc=ak_add_doc)
+                    cast(Any, rntuple).field_form(
+                        self.field_id, keys, ak_add_doc=ak_add_doc
+                    )
                 )
             else:
                 keys += [top_collection.path]
                 top_names.append(top_collection.name)
                 record_list.append(
-                    rntuple.field_form(
+                    cast(Any, rntuple).field_form(
                         top_collection.field_id, keys, ak_add_doc=ak_add_doc
                     )
                 )
@@ -242,38 +297,147 @@ class HasFields(Mapping):
 
         # A tuple is only kept when all of its fields are selected, since Awkward would
         # renumber a subset of them and the form's fields would no longer match the RFields
+        final_top_names: list[str] | None = top_names
         if self is rntuple and rntuple.is_tuple and len(top_names) == len(self.fields):
-            top_names = None
+            final_top_names = None
         form = ak.forms.RecordForm(
-            record_list, top_names, form_key="toplevel", parameters=parameters
+            record_list, final_top_names, form_key="toplevel", parameters=parameters
         )
         return (form, field_path)
 
+    @overload
     def arrays(
         self,
-        expressions=None,  # TODO: Not implemented yet
-        cut=None,  # TODO: Not implemented yet
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        aliases=None,  # TODO: Not implemented yet
-        language=uproot.language.python.python_language,  # TODO: Not implemented yet
-        entry_start=None,
-        entry_stop=None,
-        decompression_executor=None,  # TODO: Not implemented yet
-        array_cache="inherit",
-        library="ak",
-        backend="cpu",
-        interpreter="cpu",
-        ak_add_doc=False,
-        how=None,
-        virtual=False,
-        access_log=None,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: Literal["ak"] = "ak",
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: str | None = None,
+        virtual: bool = False,
+        access_log: Any = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> AwkwardArray: ...
+
+    @overload
+    def arrays(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: Literal["np"],
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: None = None,
+        virtual: bool = False,
+        access_log: Any = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> dict[str, NDArrayAny]: ...
+
+    @overload
+    def arrays(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: Literal["pd"],
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: None = None,
+        virtual: bool = False,
+        access_log: Any = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> PandasDataFrame: ...
+
+    @overload
+    def arrays(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: LibraryLike = "ak",
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: Any = None,
+        virtual: bool = False,
+        access_log: Any = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> Any: ...
+
+    def arrays(
+        self,
+        expressions: (
+            str | Iterable[str] | Mapping[str, Any] | None
+        ) = None,  # TODO: Not implemented yet
+        cut: str | None = None,  # TODO: Not implemented yet
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,  # TODO: Not implemented yet
+        language: uproot.language.Language = uproot.language.python.python_language,  # TODO: Not implemented yet
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        decompression_executor: (
+            ExecutorProtocol | None
+        ) = None,  # TODO: Not implemented yet
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: LibraryLike = "ak",
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: Any = None,
+        virtual: bool = False,
+        access_log: Any = None,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        interpretation_executor=None,
-        filter_branch=unset,
-    ):
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> Any:
         """
         Args:
             expressions (None, str, or list of str): Names of ``RFields`` or
@@ -393,7 +557,7 @@ class HasFields(Mapping):
                 self.num_entries, entry_start, entry_stop
             )
         )
-        library = uproot.interpretation.library._regularize_library(library)
+        lib: Any = uproot.interpretation.library._regularize_library(library)
 
         clusters = self.ntuple.cluster_summaries
         start_cluster_idx, stop_cluster_idx, cluster_offset = _cluster_range(
@@ -418,8 +582,8 @@ class HasFields(Mapping):
         )
 
         # only read columns mentioned in the awkward form
-        target_cols = []
-        container_dict = {}
+        target_cols: list[str] = []
+        container_dict: dict[str, Any] = {}
         _recursive_find(form, target_cols)
 
         # With GPU interpretation data can be decompressed and deserialized in
@@ -441,6 +605,8 @@ class HasFields(Mapping):
                 cluster_offset=cluster_offset,
             )
 
+        dtype: Any
+        content: Any
         for key in target_cols:
             if "column" in key:
                 key_nr = int(key.split("-")[1])
@@ -519,7 +685,7 @@ class HasFields(Mapping):
             expression_context.append((f, {"is_jagged": is_jagged}))
 
         # TODO: The conversion would be ideally be fully handled by Awkward.
-        if library.name in ("np", "pd"):
+        if lib.name in ("np", "pd"):
             numpy_data = {}
             for f in arrays.fields:
                 try:
@@ -527,12 +693,12 @@ class HasFields(Mapping):
                 except Exception:
                     msg = f"Field {f} cannot be converted to NumPy/Pandas"
                     raise ValueError(msg) from None
-            if library.name == "pd":
+            if lib.name == "pd":
                 pd = uproot.extras.pandas()
                 pandas_index = uproot.interpretation.library._pandas_basic_index(
                     pd, entry_start, entry_start + len(arrays)
                 )
-                pandas_dict = {}
+                pandas_dict: dict[str, Any] = {}
                 for f, arr in numpy_data.items():
                     if getattr(arr, "ndim", 1) > 1:
                         pandas_dict[f] = list(arr)
@@ -548,34 +714,213 @@ class HasFields(Mapping):
                 arrays = numpy_data
 
         if how is not None:
-            arrays = library.group(arrays, expression_context, how)
+            arrays = lib.group(arrays, expression_context, how)
 
         return arrays
 
+    @overload
     def iterate(
         self,
-        expressions=None,  # TODO: Not implemented yet
-        cut=None,  # TODO: Not implemented yet
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        aliases=None,  # TODO: Not implemented yet
-        language=uproot.language.python.python_language,  # TODO: Not implemented yet
-        entry_start=None,
-        entry_stop=None,
-        step_size="100 MB",
-        decompression_executor=None,  # TODO: Not implemented yet
-        library="ak",
-        backend="cpu",
-        interpreter="cpu",
-        ak_add_doc=False,
-        how=None,
-        report=False,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        library: Literal["ak"] = "ak",
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: str | None = None,
+        report: Literal[False] = False,
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> Iterator[AwkwardArray]: ...
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        library: Literal["ak"] = "ak",
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: str | None = None,
+        report: Literal[True],
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> Iterator[tuple[AwkwardArray, uproot.behaviors.TBranch.Report]]: ...
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        library: Literal["np"],
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: None = None,
+        report: Literal[False] = False,
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> Iterator[dict[str, NDArrayAny]]: ...
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        library: Literal["np"],
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: None = None,
+        report: Literal[True],
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> Iterator[tuple[dict[str, NDArrayAny], uproot.behaviors.TBranch.Report]]: ...
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        library: Literal["pd"],
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: None = None,
+        report: Literal[False] = False,
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> Iterator[PandasDataFrame]: ...
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        library: Literal["pd"],
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: None = None,
+        report: Literal[True],
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> Iterator[tuple[PandasDataFrame, uproot.behaviors.TBranch.Report]]: ...
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        library: LibraryLike = "ak",
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: Any = None,
+        report: bool = False,
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> Iterator[Any]: ...
+
+    def iterate(
+        self,
+        expressions: (
+            str | Iterable[str] | Mapping[str, Any] | None
+        ) = None,  # TODO: Not implemented yet
+        cut: str | None = None,  # TODO: Not implemented yet
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,  # TODO: Not implemented yet
+        language: uproot.language.Language = uproot.language.python.python_language,  # TODO: Not implemented yet
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: (
+            ExecutorProtocol | None
+        ) = None,  # TODO: Not implemented yet
+        library: LibraryLike = "ak",
+        backend: str = "cpu",
+        interpreter: str = "cpu",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: Any = None,
+        report: bool = False,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        interpretation_executor=None,
-        filter_branch=unset,
-    ):
+        interpretation_executor: ExecutorProtocol | None = None,
+        filter_branch: Any = unset,
+    ) -> Iterator[Any]:
         """
         Args:
             expressions (None, str, or list of str): Names of ``RFields`` or
@@ -706,18 +1051,18 @@ class HasFields(Mapping):
             else:
                 yield arrays
 
-    def keys(
+    def keys(  # type: ignore[override]
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        recursive=True,
-        full_paths=True,
-        ignore_duplicates=False,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
+        ignore_duplicates: bool = False,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        filter_branch=unset,
-    ):
+        filter_branch: Any = unset,
+    ) -> list[str]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -752,16 +1097,16 @@ class HasFields(Mapping):
             )
         )
 
-    def values(
+    def values(  # type: ignore[override]
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        recursive=True,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        filter_branch=unset,
-    ):
+        filter_branch: Any = unset,
+    ) -> list[uproot.models.RNTuple.RField]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -794,17 +1139,17 @@ class HasFields(Mapping):
             )
         )
 
-    def items(
+    def items(  # type: ignore[override]
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        recursive=True,
-        full_paths=True,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        filter_branch=unset,
-    ):
+        filter_branch: Any = unset,
+    ) -> list[tuple[str, uproot.models.RNTuple.RField]]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -841,14 +1186,14 @@ class HasFields(Mapping):
     def typenames(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        recursive=True,
-        full_paths=True,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        filter_branch=unset,
-    ):
+        filter_branch: Any = unset,
+    ) -> dict[str, str]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -885,15 +1230,15 @@ class HasFields(Mapping):
     def iterkeys(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        recursive=True,
-        full_paths=True,
-        ignore_duplicates=False,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
+        ignore_duplicates: bool = False,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        filter_branch=unset,
-    ):
+        filter_branch: Any = unset,
+    ) -> Iterator[str]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -931,13 +1276,13 @@ class HasFields(Mapping):
     def itervalues(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        recursive=True,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        filter_branch=unset,
-    ):
+        filter_branch: Any = unset,
+    ) -> Iterator[uproot.models.RNTuple.RField]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -973,15 +1318,15 @@ class HasFields(Mapping):
     def iteritems(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        recursive=True,
-        full_paths=True,
-        ignore_duplicates=False,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
+        ignore_duplicates: bool = False,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        filter_branch=unset,
-    ):
+        filter_branch: Any = unset,
+    ) -> Iterator[tuple[str, uproot.models.RNTuple.RField]]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -1071,14 +1416,14 @@ class HasFields(Mapping):
     def itertypenames(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        recursive=True,
-        full_paths=True,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        filter_branch=unset,
-    ):
+        filter_branch: Any = unset,
+    ) -> Iterator[tuple[str, str]]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -1111,7 +1456,7 @@ class HasFields(Mapping):
         ):
             yield k, v.typename
 
-    def _ipython_key_completions_(self):
+    def _ipython_key_completions_(self) -> Iterator[str]:
         """
         Supports key-completion in an IPython or Jupyter kernel.
         """
@@ -1119,20 +1464,22 @@ class HasFields(Mapping):
 
     def num_entries_for(
         self,
-        memory_size,
-        expressions=None,  # TODO: Not implemented yet
-        cut=None,  # TODO: Not implemented yet
+        memory_size: int | str,
+        expressions: (
+            str | Iterable[str] | Mapping[str, Any] | None
+        ) = None,  # TODO: Not implemented yet
+        cut: str | None = None,  # TODO: Not implemented yet
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        aliases=None,  # TODO: Not implemented yet
-        language=uproot.language.python.python_language,  # TODO: Not implemented yet
-        entry_start=None,
-        entry_stop=None,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,  # TODO: Not implemented yet
+        language: uproot.language.Language = uproot.language.python.python_language,  # TODO: Not implemented yet
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
         # For compatibility reasons we also accepts kwargs meant for TTrees
-        filter_branch=unset,
-    ):
+        filter_branch: Any = unset,
+    ) -> int | None:
         """
         Args:
             memory_size (int or str): An integer is interpreted as a number of
@@ -1207,17 +1554,17 @@ class HasFields(Mapping):
         )
 
         if len(akform.contents) == 0:
-            return
+            return None
 
         return _num_entries_for(
             self.ntuple, akform, target_num_bytes, entry_start, entry_stop
         )
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: int | str) -> uproot.models.RNTuple.RField:
         original_where = where
 
         if uproot._util.isint(where):
-            return self.fields[where]
+            return self.fields[cast(int, where)]
         elif isinstance(where, str):
             where = uproot._util.ensure_str(where)
             where = where.replace("/", ".").replace("\\", ".")
@@ -1237,7 +1584,7 @@ class HasFields(Mapping):
             return got
 
         if "." in where:
-            this = self
+            this: Any = self
             try:
                 for piece in where.split("."):
                     if piece != "":
@@ -1249,7 +1596,7 @@ class HasFields(Mapping):
                     file_path=self.ntuple.parent._file.file_path,
                     object_path=self.path,
                 ) from None
-            return this
+            return cast("uproot.models.RNTuple.RField", this)
 
         elif recursive:
             got = _get_recursive(self, where)
@@ -1271,23 +1618,23 @@ class HasFields(Mapping):
                 object_path=self.path,
             )
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[uproot.models.RNTuple.RField]:  # type: ignore[override]
         yield from self.fields
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.fields)
 
     def show(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_field=no_filter,
-        recursive=True,
-        max_width=80,
-        stream=sys.stdout,
-        **kwargs,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_field: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        max_width: int = 80,
+        stream: SupportsWrite = sys.stdout,
+        **kwargs: Any,
+    ) -> None:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -1331,7 +1678,13 @@ class HasFields(Mapping):
         tee = "├─ "
         blank = "   "
 
-        def recursive_show(field, header="", first=True, last=True, recursive=True):
+        def recursive_show(
+            field: HasFields,
+            header: str = "",
+            first: bool = True,
+            last: bool = True,
+            recursive: bool = True,
+        ) -> None:
             outstr = f"""{header}{"" if first else (elbow if last else tee)}{field.name} ({"ROOT::RNTuple" if isinstance(field, uproot.behaviors.RNTuple.RNTuple) else field.typename})"""
             stream.write(outstr[:max_width] + "\n")
             if field.description != "":
@@ -1386,35 +1739,72 @@ class RNTuple(HasFields):
         my_rntuple["field\\subfield\\subsubfield"]
     """
 
-    def __repr__(self):
+    if TYPE_CHECKING:
+        _file: uproot.reading.CommonFileMethods | None
+        _related_ids: dict[int, list[int]]
+
+        @property
+        def classname(self) -> str: ...
+
+        @property
+        def header(self) -> Any: ...
+
+        @property
+        def cluster_summaries(self) -> list[Any]: ...
+
+        @property
+        def all_fields(self) -> list[uproot.models.RNTuple.RField]: ...
+
+        @property
+        def field_records(self) -> list[Any]: ...
+
+        @property
+        def column_records(self) -> list[Any]: ...
+
+        @property
+        def is_tuple(self) -> bool: ...
+
+        def read_cluster_range(self, *args: Any, **kwargs: Any) -> Any: ...
+
+        def gpu_read_cluster_range(self, *args: Any, **kwargs: Any) -> Any: ...
+
+        def gpu_deserialize_decompressed_content(
+            self, *args: Any, **kwargs: Any
+        ) -> Any: ...
+
+        def _expected_array_length_starts_dtype(
+            self, *args: Any, **kwargs: Any
+        ) -> tuple[int, Any, Any]: ...
+
+    def __repr__(self) -> str:
         if len(self) == 0:
             return f"<{self.classname} {self.name!r} at 0x{id(self):012x}>"
         else:
             return f"<{self.classname} {self.name!r} ({len(self)} fields) at 0x{id(self):012x}>"
 
     @property
-    def name(self):
+    def name(self) -> str:
         """
         Name of the ``RNTuple``.
         """
-        return self.header.ntuple_name
+        return cast(str, self.header.ntuple_name)
 
     @property
-    def description(self):
+    def description(self) -> str:
         """
         Description of the ``RNTuple``.
         """
-        return self.header.ntuple_description
+        return cast(str, self.header.ntuple_description)
 
     @property
-    def object_path(self):
+    def object_path(self) -> str:
         """
         Object path of the ``RNTuple``.
         """
-        return self.parent.object_path
+        return cast(str, self.parent.object_path)
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         """
         String that uniquely specifies this ``RNTuple`` in its path, to use as
         part of object and array cache keys.
@@ -1422,7 +1812,9 @@ class RNTuple(HasFields):
         return f"{self.parent.cache_key}{self.name};{self.parent.fCycle}"
 
 
-def _filter_name_deep(filter_name, hasfields, field):
+def _filter_name_deep(
+    filter_name: Callable[[str], bool], hasfields: HasFields, field: HasFields
+) -> bool:
     shallow = name = field.name
     if filter_name(name):
         return True
@@ -1437,8 +1829,12 @@ def _filter_name_deep(filter_name, hasfields, field):
 
 
 def _check_for_no_fields(
-    hasfields, filter_name, filter_typename, filter_field, filter_branch
-):
+    hasfields: HasFields,
+    filter_name: FilterLike,
+    filter_typename: FilterLike,
+    filter_field: Callable[[Any], Any] | Any | None,
+    filter_branch: Any,
+) -> None:
     """Raise if the given filters selected nothing.
 
     ``keys`` on a field lists only its subfields, so a field with none of its own is not
@@ -1481,7 +1877,7 @@ def _check_for_no_fields(
     raise ValueError(f"no fields matched the given filters: {given}")
 
 
-def _with_subfield_keys(hasfields, keys):
+def _with_subfield_keys(hasfields: HasFields, keys: list[str]) -> list[str]:
     """
     Returns ``keys`` extended with the keys of all subfields of the fields in ``keys``,
     so that selecting a field selects its whole subtree.
@@ -1502,18 +1898,24 @@ def _with_subfield_keys(hasfields, keys):
     return out
 
 
-def _filter_field_by_key(hasfields, keys):
+def _filter_field_by_key(
+    hasfields: HasFields, keys: Iterable[str]
+) -> Callable[[uproot.models.RNTuple.RField], bool]:
     """
     Returns a ``filter_field`` that selects exactly the fields that ``hasfields.keys()``
     lists as ``keys``. Unlike passing ``keys`` as a ``filter_name``, a key doesn't select
     the fields that only share their name with it, such as ``rec.x`` for the key ``x``.
     """
-    keys = set(keys)
-    field_ids = {field.field_id for key, field in hasfields.iteritems() if key in keys}
+    key_set = set(keys)
+    field_ids = {
+        field.field_id for key, field in hasfields.iteritems() if key in key_set
+    }
     return lambda field: field.field_id in field_ids
 
 
-def _get_recursive(hasfields, where):
+def _get_recursive(
+    hasfields: HasFields, where: str
+) -> uproot.models.RNTuple.RField | None:
     if hasfields._lookup is None:
         hasfields._lookup = {f.name: f for f in hasfields.fields}
     got = hasfields._lookup.get(where)
@@ -1527,7 +1929,9 @@ def _get_recursive(hasfields, where):
         return None
 
 
-def _cluster_range(clusters, entry_start, entry_stop):
+def _cluster_range(
+    clusters: list[Any], entry_start: int, entry_stop: int
+) -> tuple[int, int, int]:
     """
     Returns ``(start_cluster_idx, stop_cluster_idx, cluster_offset)``: the range of
     clusters that hold the entries from ``entry_start`` to ``entry_stop`` (exclusive),
@@ -1551,7 +1955,13 @@ def _cluster_range(clusters, entry_start, entry_stop):
     return start_cluster_idx, stop_cluster_idx, cluster_offset
 
 
-def _num_entries_for(ntuple, akform, target_num_bytes, entry_start, entry_stop):
+def _num_entries_for(
+    ntuple: RNTuple,
+    akform: AwkwardForm,
+    target_num_bytes: int,
+    entry_start: int,
+    entry_stop: int,
+) -> int:
     # a field or a set of fields has the cluster metadata on its RNTuple
     ntuple = ntuple.ntuple
     clusters = ntuple.cluster_summaries
@@ -1559,7 +1969,7 @@ def _num_entries_for(ntuple, akform, target_num_bytes, entry_start, entry_stop):
         clusters, entry_start, entry_stop
     )
 
-    target_cols = []
+    target_cols: list[str] = []
     _recursive_find(akform, target_cols)
 
     total_bytes = 0
@@ -1585,19 +1995,25 @@ def _num_entries_for(ntuple, akform, target_num_bytes, entry_start, entry_stop):
     return num_entries
 
 
-def _regularize_step_size(ntuple, akform, step_size, entry_start, entry_stop):
+def _regularize_step_size(
+    ntuple: RNTuple,
+    akform: AwkwardForm,
+    step_size: int | str,
+    entry_start: int,
+    entry_stop: int,
+) -> int:
     uproot._util.check_step_size(step_size)
     if uproot._util.isint(step_size):
-        return step_size
+        return int(step_size)
     target_num_bytes = uproot._util.memory_size(
-        step_size,
+        cast(str, step_size),
         "number of entries or memory size string with units "
         f"(such as '100 MB') required, not {step_size!r}",
     )
     return _num_entries_for(ntuple, akform, target_num_bytes, entry_start, entry_stop)
 
 
-def _recursive_find(form, res):
+def _recursive_find(form: AwkwardForm, res: list[str]) -> None:
 
     if hasattr(form, "form_key") and form.form_key not in res:
         res.append(form.form_key)
@@ -1608,7 +2024,7 @@ def _recursive_find(form, res):
         _recursive_find(form.content, res)
 
 
-def _cupy_insert(arr, obj, value):
+def _cupy_insert(arr: Any, obj: Any, value: Any) -> Any:
     # obj is assumed to be sorted
     # both arr and obj are assumed to be flat arrays
     cupy = uproot.extras.cupy()
@@ -1628,7 +2044,13 @@ def _cupy_insert(arr, obj, value):
     return out
 
 
-def _fill_container_dict(container_dict, content, key, dtype_byte, dtype):
+def _fill_container_dict(
+    container_dict: dict[str, Any],
+    content: Any,
+    key: str,
+    dtype_byte: int,
+    dtype: Any,
+) -> None:
     Numpy = ak._nplikes.numpy.Numpy
 
     if isinstance(content, tuple):
@@ -1642,7 +2064,7 @@ def _fill_container_dict(container_dict, content, key, dtype_byte, dtype):
         array_library_string = uproot._util.get_array_library(content)
         length = len(content)
 
-        def raw_generator():
+        def raw_generator() -> Any:
             return content
 
     if virtual:
@@ -1656,7 +2078,7 @@ def _fill_container_dict(container_dict, content, key, dtype_byte, dtype):
 
     if "cardinality" in key:
 
-        def generator():
+        def generator() -> Any:
             materialized = raw_generator()
             materialized = library.diff(materialized)
             return materialized
@@ -1671,7 +2093,7 @@ def _fill_container_dict(container_dict, content, key, dtype_byte, dtype):
 
     elif "optional" in key:
 
-        def generator():
+        def generator() -> Any:
             # We need to convert from a ListOffsetArray to an IndexedOptionArray
             materialized = raw_generator()
             diff = library.diff(materialized)
@@ -1695,11 +2117,11 @@ def _fill_container_dict(container_dict, content, key, dtype_byte, dtype):
 
     elif dtype_byte == uproot.const.rntuple_col_type_to_num_dict["switch"]:
 
-        def tag_generator():
+        def tag_generator() -> Any:
             content = raw_generator()
             return content["tag"].astype(numpy.int8)
 
-        def index_generator():
+        def index_generator() -> Any:
             content = raw_generator()
             tags = content["tag"].astype(numpy.int8)
             kindex = content["index"]
@@ -1708,7 +2130,7 @@ def _fill_container_dict(container_dict, content, key, dtype_byte, dtype):
             kindex[invalid] = 0  # Might not be necessary, but safer
             return kindex
 
-        def nones_index_generator():
+        def nones_index_generator() -> Any:
             return library.array([-1], dtype=numpy.int64)
 
         if virtual:
@@ -1757,7 +2179,7 @@ _OPTION_FORMS = (
 )
 
 
-def _is_string_form(form):
+def _is_string_form(form: AwkwardForm) -> bool:
     curr = form
     while isinstance(curr, _OPTION_FORMS):
         curr = curr.content
@@ -1772,7 +2194,9 @@ def _is_string_form(form):
     return False
 
 
-def _form_to_numpy_dtype(form, initial_sizes=()):
+def _form_to_numpy_dtype(
+    form: AwkwardForm, initial_sizes: tuple[int, ...] = ()
+) -> numpy.dtype[Any]:
     sizes = list(initial_sizes)
     curr = form
     while isinstance(curr, ak.forms.RegularForm):
@@ -1784,7 +2208,7 @@ def _form_to_numpy_dtype(form, initial_sizes=()):
         shape = tuple(sizes) + curr.inner_shape
         if shape:
             return numpy.dtype((inner_dt, shape))
-        return inner_dt
+        return cast("numpy.dtype[Any]", inner_dt)
 
     if isinstance(curr, ak.forms.RecordForm):
         field_dtypes = []
@@ -1801,7 +2225,7 @@ def _form_to_numpy_dtype(form, initial_sizes=()):
     return numpy.dtype(object)
 
 
-def _rntuple_to_numpy(data):
+def _rntuple_to_numpy(data: Any) -> NDArrayAny:
     if isinstance(data, ak.contents.Content):
         data = ak.Array(data)
     elif not isinstance(data, ak.Array):
@@ -1820,7 +2244,7 @@ def _rntuple_to_numpy(data):
         while isinstance(curr, (ak.forms.RegularForm, *_OPTION_FORMS)):
             curr = curr.content
         if isinstance(curr, ak.forms.NumpyForm):
-            return ak.to_numpy(data)
+            return cast("NDArrayAny", ak.to_numpy(data))
         else:
             if len(data) == 0:
                 return numpy.empty(0, dtype=object)
@@ -1850,7 +2274,7 @@ def _rntuple_to_numpy(data):
         while isinstance(curr, (ak.forms.RegularForm, *_OPTION_FORMS)):
             curr = curr.content
         if isinstance(curr, ak.forms.NumpyForm):
-            return ak.to_numpy(data)
+            return cast("NDArrayAny", ak.to_numpy(data))
         else:
             if len(data) == 0:
                 dt = _form_to_numpy_dtype(form)
@@ -1862,7 +2286,7 @@ def _rntuple_to_numpy(data):
 
     if isinstance(form, ak.forms.RecordForm):
         try:
-            return ak.to_numpy(data)
+            return cast("NDArrayAny", ak.to_numpy(data))
         except Exception:
             pass
 
@@ -1902,4 +2326,4 @@ def _rntuple_to_numpy(data):
                 out[field] = c
         return out
 
-    return ak.to_numpy(data)
+    return cast("NDArrayAny", ak.to_numpy(data))

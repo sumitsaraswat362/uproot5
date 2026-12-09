@@ -14,11 +14,17 @@ from __future__ import annotations
 __lazy_modules__ = {"numpy", "uproot.extras"}
 
 import functools
+from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
 import numpy
 
 import uproot
 import uproot.extras
+
+if TYPE_CHECKING:
+    import uproot.behaviors.TAxis
+    import uproot.behaviors.TH1
+    from uproot._typing import NDArrayAny
 
 # TEfficiency::EStatOption
 statistic_options = (
@@ -41,23 +47,23 @@ kUseBinPrior = 1 << 17
 kUseWeights = 1 << 18
 
 
-def _special():
+def _special() -> Any:
     return uproot.extras.scipy().special
 
 
-def _normal_quantile(p, sigma):
+def _normal_quantile(p: Any, sigma: Any) -> Any:
     return sigma * _special().ndtri(p)
 
 
-def _beta_quantile(p, a, b):
+def _beta_quantile(p: Any, a: Any, b: Any) -> Any:
     return _special().betaincinv(a, b, p)
 
 
-def _beta_quantile_c(p, a, b):
+def _beta_quantile_c(p: Any, a: Any, b: Any) -> Any:
     return _special().betainccinv(a, b, p)
 
 
-def clopper_pearson(total, passed, level, upper):
+def clopper_pearson(total: Any, passed: Any, level: float, upper: bool) -> NDArrayAny:
     """
     Clopper-Pearson interval boundary, as ``TEfficiency::ClopperPearson``.
     """
@@ -78,7 +84,7 @@ def clopper_pearson(total, passed, level, upper):
             )
 
 
-def normal(total, passed, level, upper):
+def normal(total: Any, passed: Any, level: float, upper: bool) -> NDArrayAny:
     """
     Normal-approximation interval boundary, as ``TEfficiency::Normal``.
     """
@@ -97,7 +103,7 @@ def normal(total, passed, level, upper):
     return numpy.where(total == 0, 1.0 if upper else 0.0, out)
 
 
-def wilson(total, passed, level, upper):
+def wilson(total: Any, passed: Any, level: float, upper: bool) -> NDArrayAny:
     """
     Wilson interval boundary, as ``TEfficiency::Wilson``.
     """
@@ -121,7 +127,7 @@ def wilson(total, passed, level, upper):
     return numpy.where(total == 0, 1.0 if upper else 0.0, out)
 
 
-def agresti_coull(total, passed, level, upper):
+def agresti_coull(total: Any, passed: Any, level: float, upper: bool) -> NDArrayAny:
     """
     Agresti-Coull interval boundary, as ``TEfficiency::AgrestiCoull``.
     """
@@ -139,7 +145,9 @@ def agresti_coull(total, passed, level, upper):
             return numpy.where(mode - delta < 0, 0.0, mode - delta)
 
 
-def _feldman_cousins_rho_set(rho, x, log_binom, ntot, target):
+def _feldman_cousins_rho_set(
+    rho: float, x: NDArrayAny, log_binom: NDArrayAny, ntot: int, target: float
+) -> tuple[Any, Any]:
     # binomial probabilities and likelihood ratios, computed in log space (as in
     # ROOT) so that they neither overflow nor underflow for large 'ntot'
     special = _special()
@@ -152,13 +160,15 @@ def _feldman_cousins_rho_set(rho, x, log_binom, ntot, target):
     order = numpy.argsort(-lratio, kind="stable")
     cumulative = numpy.cumsum(prob[order])
     # add terms (in order of decreasing likelihood ratio) until 'target' is reached
-    num = numpy.searchsorted(cumulative, target, side="left") + 1
+    num = int(numpy.searchsorted(cumulative, target, side="left")) + 1
     accepted = order[:num]
     return accepted.min(), accepted.max()
 
 
 @functools.lru_cache(maxsize=4096)
-def _feldman_cousins_scalar(total, passed, level):
+def _feldman_cousins_scalar(
+    total: float, passed: float, level: float
+) -> tuple[float, float]:
     special = _special()
     ntot = int(total)
     target = level
@@ -194,7 +204,9 @@ def _feldman_cousins_scalar(total, passed, level):
     return lower, upper
 
 
-def feldman_cousins_interval(total, passed, level):
+def feldman_cousins_interval(
+    total: Any, passed: Any, level: float
+) -> tuple[NDArrayAny, NDArrayAny]:
     """
     Feldman-Cousins interval, as ``TEfficiency::FeldmanCousinsInterval``.
     Returns a 2-tuple of lower and upper boundaries.
@@ -213,14 +225,14 @@ def feldman_cousins_interval(total, passed, level):
     return bounds[:, 0].reshape(total.shape), bounds[:, 1].reshape(total.shape)
 
 
-def feldman_cousins(total, passed, level, upper):
+def feldman_cousins(total: Any, passed: Any, level: float, upper: bool) -> NDArrayAny:
     """
     Feldman-Cousins interval boundary, as ``TEfficiency::FeldmanCousins``.
     """
     return feldman_cousins_interval(total, passed, level)[1 if upper else 0]
 
 
-def _mid_p_scalar(total, passed, level, upper):
+def _mid_p_scalar(total: float, passed: float, level: float, upper: bool) -> float:
     special = _special()
     alpha = 1.0 - level
     alpha_min = alpha / 2
@@ -247,10 +259,10 @@ def _mid_p_scalar(total, passed, level, upper):
             pmin = p
         else:
             pmax = p
-    return p
+    return float(p)
 
 
-def mid_p(total, passed, level, upper):
+def mid_p(total: Any, passed: Any, level: float, upper: bool) -> NDArrayAny:
     """
     Mid-P Lancaster interval boundary, as ``TEfficiency::MidPInterval``.
     """
@@ -273,7 +285,7 @@ _frequentist_boundaries = {
 }
 
 
-def beta_mean(a, b):
+def beta_mean(a: Any, b: Any) -> NDArrayAny:
     """
     Mean of the beta distribution, as ``TEfficiency::BetaMean``.
     """
@@ -284,7 +296,7 @@ def beta_mean(a, b):
         return numpy.where((a <= 0) | (b <= 0), 0.0, a / (a + b))
 
 
-def beta_mode(a, b):
+def beta_mode(a: Any, b: Any) -> NDArrayAny:
     """
     Mode of the beta distribution, as ``TEfficiency::BetaMode``.
     """
@@ -300,7 +312,7 @@ def beta_mode(a, b):
     return numpy.where((a <= 0) | (b <= 0), 0.0, out)
 
 
-def beta_central_interval(level, a, b, upper):
+def beta_central_interval(level: float, a: Any, b: Any, upper: bool) -> NDArrayAny:
     """
     Boundary of the central interval of the beta distribution, as
     ``TEfficiency::BetaCentralInterval``.
@@ -316,7 +328,9 @@ def beta_central_interval(level, a, b, upper):
             return numpy.where(valid, _beta_quantile((1 - level) / 2, a, b), 0.0)
 
 
-def _beta_shortest_interval_scalar(level, a, b):
+def _beta_shortest_interval_scalar(
+    level: float, a: float, b: float
+) -> tuple[float, float]:
     scipy = uproot.extras.scipy()
 
     if not (numpy.isfinite(a) and numpy.isfinite(b)):
@@ -337,7 +351,7 @@ def _beta_shortest_interval_scalar(level, a, b):
             float(beta_central_interval(level, a, b, True)),
         )
 
-    def interval_length(lower):
+    def interval_length(lower: float) -> Any:
         plow = scipy.special.betainc(a, b, lower)
         return _beta_quantile(plow + level, a, b) - lower
 
@@ -351,7 +365,9 @@ def _beta_shortest_interval_scalar(level, a, b):
     return float(result.x), float(result.x + result.fun)
 
 
-def beta_shortest_interval(level, a, b):
+def beta_shortest_interval(
+    level: float, a: Any, b: Any
+) -> tuple[NDArrayAny, NDArrayAny]:
     """
     Shortest interval of the beta distribution, as
     ``TEfficiency::BetaShortestInterval``. Returns a 2-tuple of lower and upper
@@ -375,44 +391,50 @@ class TEfficiency:
     efficiencies with their (asymmetric) uncertainties as NumPy arrays.
     """
 
+    if TYPE_CHECKING:
+
+        def member(
+            self, name: str, all: bool = False, none_if_missing: bool = False
+        ) -> Any: ...
+
     @property
-    def name(self):
+    def name(self) -> str:
         """
         The name of the efficiency object.
         """
-        return self.member("fName")
+        return cast(str, self.member("fName"))
 
     @property
-    def title(self):
+    def title(self) -> str:
         """
         The title of the efficiency object.
         """
-        return self.member("fTitle")
+        return cast(str, self.member("fTitle"))
 
     @property
-    def passed(self):
+    def passed(self) -> uproot.behaviors.TH1.Histogram:
         """
         The histogram of events that passed the selection
         (``fPassedHistogram``), as an Uproot histogram.
         """
-        return self.member("fPassedHistogram")
+        return cast("uproot.behaviors.TH1.Histogram", self.member("fPassedHistogram"))
 
     @property
-    def total(self):
+    def total(self) -> uproot.behaviors.TH1.Histogram:
         """
         The histogram of all events (``fTotalHistogram``), as an Uproot
         histogram.
         """
-        return self.member("fTotalHistogram")
+        return cast("uproot.behaviors.TH1.Histogram", self.member("fTotalHistogram"))
 
     @property
-    def axes(self):
+    def axes(self) -> tuple[uproot.behaviors.TAxis.TAxis, ...]:
         """
         A tuple of the axes of the (total) histogram.
         """
         return self.total.axes
 
-    def axis(self, axis=0):
+    def axis(self, axis: int | str = 0) -> uproot.behaviors.TAxis.TAxis:
         """
         Returns an axis of the (total) histogram; see
         :ref:`uproot.behaviors.TH1.Histogram.axis`.
@@ -420,48 +442,48 @@ class TEfficiency:
         return self.total.axis(axis)
 
     @property
-    def ndim(self):
+    def ndim(self) -> int:
         """
         The number of dimensions of the efficiency (1, 2, or 3).
         """
         return len(self.total.axes)
 
     @property
-    def statistic_option(self):
+    def statistic_option(self) -> str:
         """
         The name of the method used to compute confidence intervals, one of
         ``"kFCP"`` (Clopper-Pearson), ``"kFNormal"``, ``"kFWilson"``,
         ``"kFAC"`` (Agresti-Coull), ``"kFFC"`` (Feldman-Cousins),
         ``"kBJeffrey"``, ``"kBUniform"``, ``"kBBayesian"``, or ``"kMidP"``.
         """
-        option = self.member("fStatisticOption")
+        option = int(self.member("fStatisticOption"))
         if 0 <= option < len(statistic_options):
             return statistic_options[option]
         return "kFCP"
 
     @property
-    def confidence_level(self):
+    def confidence_level(self) -> float:
         """
         The confidence level of the intervals (``fConfLevel``).
         """
-        return self.member("fConfLevel")
+        return float(self.member("fConfLevel"))
 
     @property
-    def beta_alpha(self):
+    def beta_alpha(self) -> float:
         """
         Global alpha parameter of the beta prior (``fBeta_alpha``).
         """
-        return self.member("fBeta_alpha")
+        return float(self.member("fBeta_alpha"))
 
     @property
-    def beta_beta(self):
+    def beta_beta(self) -> float:
         """
         Global beta parameter of the beta prior (``fBeta_beta``).
         """
-        return self.member("fBeta_beta")
+        return float(self.member("fBeta_beta"))
 
     @property
-    def beta_bin_params(self):
+    def beta_bin_params(self) -> Any:
         """
         Per-bin (alpha, beta) parameters of the beta prior
         (``fBeta_bin_params``), as a structured array with fields ``"first"``
@@ -469,18 +491,18 @@ class TEfficiency:
         """
         return self.member("fBeta_bin_params")
 
-    def _test_bit(self, bit):
+    def _test_bit(self, bit: int) -> bool:
         return bool(self.member("@fBits") & bit)
 
     @property
-    def uses_bayesian_stat(self):
+    def uses_bayesian_stat(self) -> bool:
         """
         True if Bayesian statistics are used for intervals.
         """
         return self._test_bit(kIsBayesian)
 
     @property
-    def uses_posterior_mode(self):
+    def uses_posterior_mode(self) -> bool:
         """
         True if the posterior mode (rather than mean) is used as the efficiency
         estimate (Bayesian statistics only).
@@ -488,7 +510,7 @@ class TEfficiency:
         return self._test_bit(kPosteriorMode) and self._test_bit(kIsBayesian)
 
     @property
-    def uses_shortest_interval(self):
+    def uses_shortest_interval(self) -> bool:
         """
         True if the shortest (rather than central) interval is used (Bayesian
         statistics only).
@@ -496,13 +518,13 @@ class TEfficiency:
         return self._test_bit(kShortestInterval) and self._test_bit(kIsBayesian)
 
     @property
-    def uses_weights(self):
+    def uses_weights(self) -> bool:
         """
         True if the histograms were filled with weights.
         """
         return self._test_bit(kUseWeights)
 
-    def _global_bins(self, shape):
+    def _global_bins(self, shape: tuple[int, ...]) -> NDArrayAny:
         # ROOT global bin numbers (bin = x + (nx+2) * (y + (ny+2) * z)), in the
         # same array layout as values(flow=True)
         indices = numpy.indices(shape)
@@ -513,7 +535,7 @@ class TEfficiency:
             stride *= shape[dim]
         return out
 
-    def _beta_parameters(self, shape):
+    def _beta_parameters(self, shape: tuple[int, ...]) -> tuple[NDArrayAny, NDArrayAny]:
         alpha = numpy.full(shape, self.member("fBeta_alpha"), numpy.float64)
         beta = numpy.full(shape, self.member("fBeta_beta"), numpy.float64)
         if self._test_bit(kUseBinPrior):
@@ -524,10 +546,20 @@ class TEfficiency:
             beta[mask] = params["second"][global_bins[mask]]
         return alpha, beta
 
-    def _compute(self, errors):
+    @overload
+    def _compute(self, errors: Literal[False]) -> NDArrayAny: ...
+
+    @overload
+    def _compute(
+        self, errors: Literal[True]
+    ) -> tuple[NDArrayAny, NDArrayAny, NDArrayAny]: ...
+
+    def _compute(
+        self, errors: bool
+    ) -> NDArrayAny | tuple[NDArrayAny, NDArrayAny, NDArrayAny]:
         total = numpy.asarray(self.total.values(flow=True), numpy.float64)
         passed = numpy.asarray(self.passed.values(flow=True), numpy.float64)
-        level = self.member("fConfLevel")
+        level: float = self.member("fConfLevel")
         bayesian = self._test_bit(kIsBayesian)
         weights = self._test_bit(kUseWeights)
 
@@ -598,12 +630,12 @@ class TEfficiency:
         return eff, error_low, error_high
 
     @staticmethod
-    def _strip_flow(array, flow):
+    def _strip_flow(array: NDArrayAny, flow: bool) -> NDArrayAny:
         if flow:
             return array
         return array[tuple(slice(1, -1) for _ in array.shape)]
 
-    def values(self, flow=False):
+    def values(self, flow: bool = False) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins.
@@ -617,7 +649,7 @@ class TEfficiency:
         """
         return self._strip_flow(self._compute(errors=False), flow)
 
-    def errors(self, flow=False):
+    def errors(self, flow: bool = False) -> tuple[NDArrayAny, NDArrayAny]:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins.
@@ -643,7 +675,7 @@ class TEfficiency:
         _, error_low, error_high = self._compute(errors=True)
         return (self._strip_flow(error_low, flow), self._strip_flow(error_high, flow))
 
-    def intervals(self, flow=False):
+    def intervals(self, flow: bool = False) -> tuple[NDArrayAny, NDArrayAny]:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins.

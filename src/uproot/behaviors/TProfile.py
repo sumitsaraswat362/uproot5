@@ -6,15 +6,24 @@ This module defines the behavior of ``TProfile``.
 
 from __future__ import annotations
 
-__lazy_modules__ = {"hashlib", "math", "numpy", "uproot.behaviors.TH1"}
+__lazy_modules__ = {"hashlib", "math", "numpy"}
 
 import hashlib
 import math
+from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
 import numpy
 
 import uproot
+import uproot.behaviors.TH1
 from uproot.behaviors.TH1 import boost_axis_metadata, boost_metadata
+
+if TYPE_CHECKING:
+    import uproot._util
+    import uproot.behaviors.TAxis
+    import uproot.extras
+    import uproot.models.TArray
+    from uproot._typing import BoostHistogram, NDArrayAny
 
 _kERRORMEAN = 0
 _kERRORSPREAD = 1
@@ -22,7 +31,7 @@ _kERRORSPREADI = 2
 _kERRORSPREADG = 3
 
 
-def _bins_fingerprint(hist):
+def _bins_fingerprint(hist: Any) -> str:
     """
     A hash of what ROOT's global statistics (fEntries, fTsumw, fTsumw2,
     fTsumwx, fTsumwx2) depend on in a boost-histogram profile: each bin's sum of
@@ -51,7 +60,7 @@ def _bins_fingerprint(hist):
 
 # closely follows the ROOT function, using the same names (with 'root_' prepended)
 # https://github.com/root-project/root/blob/ffc7c588ac91aca30e75d356ea971129ee6a836a/hist/hist/src/TProfileHelper.h#L141-L163
-def _effective_counts_1d(fBinEntries, fBinSumw2, fNcells):
+def _effective_counts_1d(fBinEntries: Any, fBinSumw2: Any, fNcells: int) -> NDArrayAny:
     root_sumOfWeights = fBinEntries
     root_sumOfWeights = numpy.asarray(root_sumOfWeights, dtype=numpy.float64)
 
@@ -69,7 +78,7 @@ def _effective_counts_1d(fBinEntries, fBinSumw2, fNcells):
 
 
 # duplicates the first part of '_values_errors_1d'
-def _values_1d(fBinEntries, root_cont):
+def _values_1d(fBinEntries: Any, root_cont: NDArrayAny) -> NDArrayAny:
     root_sum = fBinEntries
     root_sum = numpy.asarray(root_sum, dtype=numpy.float64)
     nonzero = root_sum != 0
@@ -80,7 +89,7 @@ def _values_1d(fBinEntries, root_cont):
     return root_contsum
 
 
-def _error_mode_str(error_mode):
+def _error_mode_str(error_mode: int | str | None) -> str:
     return ["", "S", "I", "G"][_error_mode_int(error_mode)]
 
 
@@ -93,14 +102,14 @@ _error_modes = {
 }
 
 
-def _error_mode_int(error_mode):
+def _error_mode_int(error_mode: int | str | None) -> int:
     # like ROOT's error options, case-insensitive (fErrorMode is an int)
     if error_mode is None or isinstance(error_mode, str):
         out = _error_modes.get(error_mode if error_mode is None else error_mode.lower())
         if out is not None:
             return out
     elif (
-        isinstance(error_mode, (int, numpy.integer))
+        isinstance(cast(Any, error_mode), (int, numpy.integer))
         and not isinstance(error_mode, bool)
         and _kERRORMEAN <= error_mode <= _kERRORSPREADG
     ):
@@ -118,7 +127,14 @@ def _error_mode_int(error_mode):
 
 # closely follows the ROOT function, using the same names (with 'root_' prepended)
 # https://github.com/root-project/root/blob/ffc7c588ac91aca30e75d356ea971129ee6a836a/hist/hist/src/TProfileHelper.h#L660-L721
-def _values_errors_1d(error_mode, fBinEntries, root_cont, fSumw2, fNcells, fBinSumw2):
+def _values_errors_1d(
+    error_mode: int | str | None,
+    fBinEntries: Any,
+    root_cont: NDArrayAny,
+    fSumw2: Any,
+    fNcells: int,
+    fBinSumw2: Any,
+) -> tuple[NDArrayAny, NDArrayAny]:
     error_mode = _error_mode_int(error_mode)
     # NaN or infinite errors where ROOT's are, e.g. for a negative sum of weights
     # (or one set with SetBinEntries) or zero effective entries
@@ -129,8 +145,13 @@ def _values_errors_1d(error_mode, fBinEntries, root_cont, fSumw2, fNcells, fBinS
 
 
 def _values_errors_1d_impl(
-    error_mode, fBinEntries, root_cont, fSumw2, fNcells, fBinSumw2
-):
+    error_mode: int,
+    fBinEntries: Any,
+    root_cont: NDArrayAny,
+    fSumw2: Any,
+    fNcells: int,
+    fBinSumw2: Any,
+) -> tuple[NDArrayAny, NDArrayAny]:
 
     root_sum = fBinEntries
     root_sum = numpy.asarray(root_sum, dtype=numpy.float64)
@@ -184,18 +205,24 @@ class Profile(uproot.behaviors.TH1.Histogram):
     Abstract class for profile plots.
     """
 
+    if TYPE_CHECKING:
+
+        def _values_errors(
+            self, flow: bool, error_mode: int | str | None
+        ) -> tuple[NDArrayAny, NDArrayAny]: ...
+
     @property
-    def kind(self):
+    def kind(self) -> Literal["MEAN"]:
         return "MEAN"
 
     @property
-    def weighted(self):
+    def weighted(self) -> bool:
         """
         True if the profile has weights (``fBinSumw2``); False otherwise.
         """
-        return len(self._fBinSumw2()) == self.member("fNcells")
+        return bool(len(self._fBinSumw2()) == self.member("fNcells"))
 
-    def counts(self, flow=False):
+    def counts(self, flow: bool = False) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins before and
@@ -208,7 +235,7 @@ class Profile(uproot.behaviors.TH1.Histogram):
         """
         raise NotImplementedError(repr(self))
 
-    def values(self, flow=False):
+    def values(self, flow: bool = False) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins before and
@@ -221,7 +248,9 @@ class Profile(uproot.behaviors.TH1.Histogram):
         """
         raise NotImplementedError(repr(self))
 
-    def errors(self, flow=False, error_mode=None):
+    def errors(
+        self, flow: bool = False, error_mode: int | str | None = None
+    ) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins before and
@@ -256,7 +285,9 @@ class Profile(uproot.behaviors.TH1.Histogram):
         _values, errors = self._values_errors(flow, self._error_mode(error_mode))
         return errors
 
-    def variances(self, flow=False, error_mode=None):
+    def variances(
+        self, flow: bool = False, error_mode: int | str | None = None
+    ) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins before and
@@ -287,7 +318,25 @@ class Profile(uproot.behaviors.TH1.Histogram):
         _values, errors = self._values_errors(flow, self._error_mode(error_mode))
         return numpy.square(errors)
 
-    def to_numpy(self, flow=False, dd=False):
+    @overload
+    def to_numpy(
+        self, flow: bool = False, dd: Literal[False] = False
+    ) -> tuple[Any, ...]: ...
+
+    @overload
+    def to_numpy(
+        self, flow: bool = False, *, dd: Literal[True]
+    ) -> tuple[NDArrayAny, tuple[NDArrayAny, ...]]: ...
+
+    @overload
+    def to_numpy(
+        self, flow: bool, dd: Literal[True]
+    ) -> tuple[NDArrayAny, tuple[NDArrayAny, ...]]: ...
+
+    @overload
+    def to_numpy(self, flow: bool = False, dd: bool = False) -> tuple[Any, ...]: ...
+
+    def to_numpy(self, flow: bool = False, dd: bool = False) -> tuple[Any, ...]:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins; otherwise,
@@ -308,16 +357,18 @@ class Profile(uproot.behaviors.TH1.Histogram):
         else:
             return (values, *edges)
 
-    def _error_mode(self, error_mode):
+    def _error_mode(self, error_mode: int | str | None) -> int | str | None:
         if error_mode is None:
-            return self.member("fErrorMode", none_if_missing=True)
+            return cast(
+                "int | str | None", self.member("fErrorMode", none_if_missing=True)
+            )
         else:
             return error_mode
 
-    def _values_variances(self, flow):
+    def _values_variances(self, flow: bool) -> tuple[NDArrayAny, NDArrayAny]:
         return self.values(flow=flow), self.variances(flow=flow)
 
-    def _fBinSumw2(self):
+    def _fBinSumw2(self) -> NDArrayAny:
         # TProfile class versions before 6 (ROOT < 5.26) have no fBinSumw2;
         # ROOT treats them like an empty fBinSumw2 (unweighted)
         fBinSumw2 = self.member("fBinSumw2", none_if_missing=True)
@@ -326,7 +377,11 @@ class Profile(uproot.behaviors.TH1.Histogram):
         else:
             return numpy.asarray(fBinSumw2)
 
-    def to_boost(self, metadata=None, axis_metadata=None):
+    def to_boost(
+        self,
+        metadata: dict[str, str] | None = None,
+        axis_metadata: dict[str, str] | None = None,
+    ) -> BoostHistogram:
         """
         Args:
             metadata (dict of str \u2192 str): Metadata to collect (keys) and
@@ -528,7 +583,7 @@ class Profile(uproot.behaviors.TH1.Histogram):
             view["_sum_of_deltas_squared"] = sum_sq_dev
 
         out.metadata["bins_fingerprint"] = _bins_fingerprint(out)
-        return out
+        return cast("BoostHistogram", out)
 
 
 class TProfile(Profile):
@@ -539,16 +594,20 @@ class TProfile(Profile):
     no_inherit = (uproot.behaviors.TH1.TH1,)
 
     @property
-    def axes(self):
-        return (self.member("fXaxis"),)
+    def axes(self) -> tuple[uproot.behaviors.TAxis.TAxis]:
+        return (cast("uproot.behaviors.TAxis.TAxis", self.member("fXaxis")),)
 
-    def axis(self, axis=0):  # default axis for one-dimensional is intentional
+    def axis(
+        self, axis: int | str = 0
+    ) -> (
+        uproot.behaviors.TAxis.TAxis
+    ):  # default axis for one-dimensional is intentional
         if axis == 0 or axis == -1 or axis == "x":
-            return self.member("fXaxis")
+            return cast("uproot.behaviors.TAxis.TAxis", self.member("fXaxis"))
         else:
             raise ValueError("axis must be 0 (-1) or 'x' for a TProfile")
 
-    def counts(self, flow=False):
+    def counts(self, flow: bool = False) -> NDArrayAny:
         out = _effective_counts_1d(
             self.member("fBinEntries"),
             self._fBinSumw2(),
@@ -559,7 +618,7 @@ class TProfile(Profile):
         else:
             return out[1:-1]
 
-    def values(self, flow=False):
+    def values(self, flow: bool = False) -> NDArrayAny:
         if hasattr(self, "_values"):
             values = self._values
         else:
@@ -576,7 +635,9 @@ class TProfile(Profile):
         else:
             return values[1:-1]
 
-    def _values_errors(self, flow, error_mode):
+    def _values_errors(
+        self, flow: bool, error_mode: int | str | None
+    ) -> tuple[NDArrayAny, NDArrayAny]:
         attr = "_errors" + _error_mode_str(error_mode)
         if hasattr(self, attr):
             values = self._values

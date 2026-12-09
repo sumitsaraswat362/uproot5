@@ -8,10 +8,16 @@ from __future__ import annotations
 
 __lazy_modules__ = {"numpy"}
 
+from typing import TYPE_CHECKING, Literal, cast, overload
+
 import numpy
 
 import uproot
 import uproot.behaviors.TGraphAsymmErrors
+
+if TYPE_CHECKING:
+    import uproot.extras
+    from uproot._typing import BoostHistogram, HistHistogram, NDArrayAny
 
 # ['@fUniqueID', '@fBits', 'fName', 'fTitle', 'fLineColor', 'fLineStyle',
 #  'fLineWidth', 'fFillColor', 'fFillStyle', 'fMarkerColor', 'fMarkerStyle',
@@ -28,20 +34,33 @@ class RooHist(uproot.behaviors.TGraphAsymmErrors.TGraphAsymmErrors):
     """
 
     @property
-    def name(self):
+    def name(self) -> str:
         """
         The name of the histogram.
         """
-        return self.member("fName")
+        return cast(str, self.member("fName"))
 
     @property
-    def title(self):
+    def title(self) -> str:
         """
         The title of the histogram.
         """
-        return self.member("fTitle")
+        return cast(str, self.member("fTitle"))
 
-    def to_numpy(self, dd=False):
+    @overload
+    def to_numpy(self, dd: Literal[False] = False) -> tuple[NDArrayAny, NDArrayAny]: ...
+
+    @overload
+    def to_numpy(self, dd: Literal[True]) -> tuple[NDArrayAny, tuple[NDArrayAny]]: ...
+
+    @overload
+    def to_numpy(
+        self, dd: bool = False
+    ) -> tuple[NDArrayAny, NDArrayAny] | tuple[NDArrayAny, tuple[NDArrayAny]]: ...
+
+    def to_numpy(
+        self, dd: bool = False
+    ) -> tuple[NDArrayAny, NDArrayAny] | tuple[NDArrayAny, tuple[NDArrayAny]]:
         """
         Args:
             dd (bool): If True, the return type follows
@@ -63,7 +82,7 @@ class RooHist(uproot.behaviors.TGraphAsymmErrors.TGraphAsymmErrors):
         else:
             return values, bin_edges
 
-    def to_boost(self):
+    def to_boost(self) -> BoostHistogram:
         """
         Converts ``RooHist`` into a ``boost-histogram`` object.
         """
@@ -92,13 +111,13 @@ class RooHist(uproot.behaviors.TGraphAsymmErrors.TGraphAsymmErrors):
         view = hist.view()
         view.value = values
         view.variance = variances
-        return hist
+        return cast("BoostHistogram", hist)
 
-    def to_hist(self):
+    def to_hist(self) -> HistHistogram:
         """
         Converts ``RooHist`` into a ``hist`` object.
         """
-        return uproot.extras.hist().Hist(self.to_boost())
+        return cast("HistHistogram", uproot.extras.hist().Hist(self.to_boost()))
 
-    def _to_boost_histogram_(self):
+    def _to_boost_histogram_(self) -> BoostHistogram:
         return self.to_boost()

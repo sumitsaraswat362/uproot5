@@ -20,6 +20,7 @@ import uproot.behaviors
 
 class _BehaviorOfCallable(Protocol):
     __name__: str
+    __qualname__: str
     _module_names: list[str]
     _specializations: list[str]
 
@@ -73,6 +74,7 @@ def _behavior_of(classname: str) -> Any:
 
 behavior_of: _BehaviorOfCallable = cast(_BehaviorOfCallable, _behavior_of)
 behavior_of.__name__ = "behavior_of"
+behavior_of.__qualname__ = "behavior_of"
 
 behavior_of._module_names = [
     module_name

@@ -171,6 +171,8 @@ def _classname_encode_convert(bad_characters: re.Match[bytes]) -> bytes:
 def classname_regularize(classname: str) -> str: ...
 @overload
 def classname_regularize(classname: None) -> None: ...
+@overload
+def classname_regularize(classname: str | None) -> str | None: ...
 def classname_regularize(classname: str | None) -> str | None:
     """
     Removes spaces around ``<``, ``>``, and ``::`` characters in a classname
@@ -230,7 +232,7 @@ def classname_decode(encoded_classname: str) -> tuple[str, int | None]:
 
 
 def classname_encode(
-    classname: str, version: int | None = None, unknown: bool = False
+    classname: str, version: int | str | None = None, unknown: bool = False
 ) -> str:
     """
     Converts a C++ (decoded) classname, such as ``Some::Thing`` into a Python
@@ -314,12 +316,12 @@ def class_named(
         classes = custom_classes
         where = "the 'custom_classes' dict"
 
-    cls = classes.get(classname)
+    cls: type[Any] | None = classes.get(classname)
     if cls is None:
         raise ValueError(f"no class named {classname} in {where}")
 
     if version is not None and issubclass(cls, DispatchByVersion):
-        versioned_cls = cls.class_of_version(version)
+        versioned_cls: type[Any] | None = cls.class_of_version(version)
         if versioned_cls is not None:
             return versioned_cls
         else:
@@ -340,12 +342,14 @@ def has_class_named(
     Returns True if :doc:`uproot.model.class_named` would find a class,
     False if it would raise an exception.
     """
-    cls = maybe_custom_classes(classname, custom_classes).get(classname)
+    cls: type[Any] | None = maybe_custom_classes(classname, custom_classes).get(
+        classname
+    )
     if cls is None:
         return False
 
     if version is not None and issubclass(cls, DispatchByVersion):
-        return cls.has_version(version)
+        return bool(cls.has_version(version))
     else:
         return True
 
@@ -543,7 +547,7 @@ class Model:
         (:doc:`uproot.reading.DetachedFile`), then the value is None.
         """
         if isinstance(self._file, uproot.reading.ReadOnlyFile):
-            return self._file.closed
+            return bool(self._file.closed)
         else:
             return None
 
@@ -1140,7 +1144,7 @@ class Model:
             )
         else:
             cls_any: Any = cls
-            out: Model = object.__new__(cls_any)
+            out: Model = cls_any.__new__(cls_any)
             out._cursor = self._cursor
             out._file = self._file
             out._parent = self._parent

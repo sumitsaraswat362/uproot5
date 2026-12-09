@@ -10,9 +10,12 @@ from __future__ import annotations
 __lazy_modules__ = {"collections.abc", "typing"}
 
 from collections.abc import Collection
-from typing import Literal
+from typing import IO, TYPE_CHECKING, Any, Literal
 
 import uproot
+
+if TYPE_CHECKING:
+    from uproot._typing import PathLike, ReadableBinaryProtocol
 
 
 class NameConflictWarning(Warning):
@@ -48,20 +51,20 @@ class KeyInFileError(KeyError):
     * ``object_path``: a path to the object within the ROOT file.
     """
 
-    key: str
+    key: Any
     because: str
     cycle: int | Literal["any"] | None
     keys: Collection[str] | None
-    file_path: str | None
+    file_path: str | PathLike | ReadableBinaryProtocol | IO[Any] | None
     object_path: str | None
 
     def __init__(
         self,
-        key: str,
+        key: Any,
         because: str = "",
         cycle: int | Literal["any"] | None = None,
         keys: Collection[str] | None = None,
-        file_path: str | None = None,
+        file_path: str | PathLike | ReadableBinaryProtocol | IO[Any] | None = None,
         object_path: str | None = None,
     ) -> None:
         super().__init__(key)

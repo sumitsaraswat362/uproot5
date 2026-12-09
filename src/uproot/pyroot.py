@@ -26,13 +26,25 @@ __lazy_modules__ = {"numpy", "uuid"}
 
 import threading
 import uuid
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import numpy
 
 import uproot
 
+if TYPE_CHECKING:
+    from uproot._typing import NDArrayAny
 
-def to_pyroot(obj, name=None):
+
+class _ToPyROOTCallable(Protocol):
+    __name__: str
+    __qualname__: str
+    _Uproot_FromTMessage: Any
+
+    def __call__(self, obj: uproot.model.Model, name: str | None = None) -> Any: ...
+
+
+def _to_pyroot(obj: uproot.model.Model, name: str | None = None) -> Any:
     """
     Args:
         obj (:doc:`uproot.model.Model`): The Uproot model to convert.
@@ -65,10 +77,22 @@ public:
     return out
 
 
+to_pyroot: _ToPyROOTCallable = cast(_ToPyROOTCallable, _to_pyroot)
+to_pyroot.__name__ = "to_pyroot"
+to_pyroot.__qualname__ = "to_pyroot"
 to_pyroot._Uproot_FromTMessage = None
 
 
-def pyroot_to_buffer(obj):
+class _PyROOTToBufferCallable(Protocol):
+    __name__: str
+    __qualname__: str
+    _lock: threading.Lock
+    _copy: Any
+
+    def __call__(self, obj: Any) -> NDArrayAny: ...
+
+
+def _pyroot_to_buffer(obj: Any) -> NDArrayAny:
     """
     Args:
         obj (PyROOT object inheriting from TObject): PyROOT object to serialize.
@@ -98,54 +122,65 @@ void _uproot_copy_tmessage(TMessage& message, size_t out_addr) {
         return buffer
 
 
+pyroot_to_buffer: _PyROOTToBufferCallable = cast(
+    _PyROOTToBufferCallable, _pyroot_to_buffer
+)
+pyroot_to_buffer.__name__ = "pyroot_to_buffer"
+pyroot_to_buffer.__qualname__ = "pyroot_to_buffer"
 pyroot_to_buffer._lock = threading.Lock()
 pyroot_to_buffer._copy = None
 
 
 class _GetStreamersOnce:
-    _custom_classes = {}
-    _streamers = {}
-    _streamer_dependencies = {}
-    _memfile_copy = None
+    _custom_classes: dict[str, Any] = {}
+    _streamers: dict[str, dict[int, Any]] = {}
+    _streamer_dependencies: dict[tuple[str, int], list[Any]] = {}
+    _memfile_copy: Any = None
 
-    def __init__(self, obj):
+    def __init__(self, obj: Any) -> None:
         self._obj = obj
 
-    def class_named(self, classname, version=None):
-        return uproot.reading.ReadOnlyFile.class_named(self, classname, version)
+    def class_named(
+        self, classname: str, version: int | str | None = None
+    ) -> type[Any]:
+        return uproot.reading.ReadOnlyFile.class_named(
+            cast("uproot.reading.ReadOnlyFile", self), classname, version
+        )
 
-    def streamers_named(self, classname):
-        return uproot.reading.ReadOnlyFile.streamers_named(self, classname)
+    def streamers_named(self, classname: str) -> list[Any]:
+        return uproot.reading.ReadOnlyFile.streamers_named(
+            cast("uproot.reading.ReadOnlyFile", self), classname
+        )
 
-    def streamer_named(self, classname, version):
+    def streamer_named(self, classname: str, version: int | str = "max") -> Any:
         return uproot.reading.ReadOnlyFile.streamer_named(
-            self, classname, version=version
+            cast("uproot.reading.ReadOnlyFile", self), classname, version=version
         )
 
     @property
-    def custom_classes(self):
+    def custom_classes(self) -> dict[str, Any]:
         return self._custom_classes
 
     @property
-    def file_path(self):
+    def file_path(self) -> None:
         return None
 
     class ArrayFile:
-        def __init__(self, array):
+        def __init__(self, array: NDArrayAny) -> None:
             self.array = array
             self.current = 0
 
-        def seek(self, position):
+        def seek(self, position: int) -> None:
             self.current = position
 
-        def read(self, num_bytes):
+        def read(self, num_bytes: int) -> NDArrayAny:
             position = self.current + num_bytes
             out = self.array[self.current : position]
             self.current = position
             return out
 
     @property
-    def streamers(self):
+    def streamers(self) -> dict[str, dict[int, Any]]:
         tclass = self._obj.IsA()
         obj_classname = tclass.GetName()
         obj_version = tclass.GetClassVersion()
@@ -169,7 +204,7 @@ Long64_t _uproot_memfile_copyto(TMemFile& mf, size_t out_addr, Long64_t maxsize)
             buffer = numpy.empty(memfile.GetEND(), numpy.uint8)
             _GetStreamersOnce._memfile_copy(memfile, buffer.ctypes.data, len(buffer))
 
-            with uproot.open(_GetStreamersOnce.ArrayFile(buffer)) as file:
+            with uproot.reading.open(_GetStreamersOnce.ArrayFile(buffer)) as file:
                 dependencies = self._streamer_dependencies[
                     obj_classname, obj_version
                 ] = []
@@ -185,12 +220,12 @@ Long64_t _uproot_memfile_copyto(TMemFile& mf, size_t out_addr, Long64_t maxsize)
 
 
 class _NoFile:
-    def __init__(self):
+    def __init__(self) -> None:
         import ROOT
 
         self._file_path = ""
-        self._options = {}
-        self._fVersion = ROOT.gROOT.GetVersionInt()
+        self._options: dict[str, Any] = {}
+        self._fVersion: int = ROOT.gROOT.GetVersionInt()
         self._fBEGIN = 0
         self._fEND = 0
         self._fSeekFree = 0
@@ -205,15 +240,15 @@ class _NoFile:
         self._fUUID = uuid.UUID("00000000-0000-0000-0000-000000000000")
 
     @property
-    def streamers(self):
+    def streamers(self) -> dict[str, dict[int, Any]]:
         return _GetStreamersOnce._streamers
 
     @property
-    def custom_classes(self):
+    def custom_classes(self) -> dict[str, Any]:
         return _GetStreamersOnce._custom_classes
 
 
-def from_pyroot(obj):
+def from_pyroot(obj: Any) -> Any:
     """
     Args:
         obj (PyROOT object inheriting from TObject): PyROOT object to convert to
@@ -225,38 +260,45 @@ def from_pyroot(obj):
     ROOT TMessage.
     """
     buffer = pyroot_to_buffer(obj)
-    chunk = uproot.source.chunk.Chunk.wrap(None, buffer)
+    chunk = uproot.source.chunk.Chunk.wrap(
+        cast("uproot.source.chunk.Source", None), buffer
+    )
     cursor = uproot.source.cursor.Cursor(0)
     maybestreamers = _GetStreamersOnce(obj)
     detatched = _NoFile()
     return uproot.deserialization.read_object_any(
-        chunk, cursor, {}, maybestreamers, detatched, None
+        chunk,
+        cursor,
+        {},
+        cast("uproot.reading.ReadOnlyFile", maybestreamers),
+        cast("uproot.reading.CommonFileMethods", detatched),
+        None,
     )
 
 
 class _PyROOTWritable:
-    def __init__(self, obj):
+    def __init__(self, obj: Any) -> None:
         self._obj = obj
 
     @property
-    def class_rawstreamers(self):
+    def class_rawstreamers(self) -> list[Any]:
         tclass = self._obj.IsA()
         key = (tclass.GetName(), tclass.GetClassVersion())
         return _GetStreamersOnce._streamer_dependencies.get(key, [])
 
     @property
-    def classname(self):
+    def classname(self) -> str:
         tclass = self._obj.IsA()
-        return tclass.GetName()
+        return str(tclass.GetName())
 
     @property
-    def fTitle(self):
-        return self._obj.GetTitle()
+    def fTitle(self) -> str:
+        return str(self._obj.GetTitle())
 
-    def serialize(self, name=None):
+    def serialize(self, name: str | None = None) -> bytes:
         if name is None or name == self._obj.GetName():
             obj = self._obj
         else:
             obj = self._obj.Clone(name)
 
-        return pyroot_to_buffer(obj)[len(self.classname) + 9 :].tobytes()
+        return bytes(pyroot_to_buffer(obj)[len(self.classname) + 9 :].tobytes())

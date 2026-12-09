@@ -44,7 +44,7 @@ from collections.abc import (
 )
 from typing import IO, TYPE_CHECKING, Any, TypeVar, cast, overload
 
-import awkward  # type: ignore[import-untyped]
+import awkward
 import fsspec
 import numpy
 import packaging.version
@@ -62,7 +62,13 @@ if TYPE_CHECKING:
     import uproot.interpretation.objects
     import uproot.model
     import uproot.reading
-    from uproot._typing import AwkwardForm, FilterLike, PathLike, RenameLike
+    from uproot._typing import (
+        AwkwardForm,
+        FilterLike,
+        PathLike,
+        ReadableBinaryProtocol,
+        RenameLike,
+    )
 
 _T = TypeVar("_T")
 
@@ -315,7 +321,9 @@ def regularize_path(path: str) -> str: ...
 @overload
 def regularize_path(path: IO[Any]) -> IO[Any]: ...
 @overload
-def regularize_path(path: str | os.PathLike[str] | IO[Any]) -> str | IO[Any]: ...
+def regularize_path(
+    path: str | os.PathLike[str] | IO[Any] | ReadableBinaryProtocol,
+) -> str | IO[Any] | ReadableBinaryProtocol: ...
 @overload
 def regularize_path(path: _T) -> _T: ...
 def regularize_path(path: Any) -> Any:
@@ -581,16 +589,18 @@ def _check_unknown_options(
 
 
 def file_path_to_source_class(
-    file_path_or_object: str | os.PathLike[str] | IO[Any],
+    file_path_or_object: str | os.PathLike[str] | IO[Any] | ReadableBinaryProtocol,
     options: Mapping[str, Any],
-) -> tuple[type[uproot.source.chunk.Source], str | IO[Any]]:
+) -> tuple[type[uproot.source.chunk.Source], str | IO[Any] | ReadableBinaryProtocol]:
     """
     Use a file path to get the :doc:`uproot.source.chunk.Source` class that would read it.
 
     Returns a tuple of (class, file_path) where the class is a subclass of :doc:`uproot.source.chunk.Source`.
     """
 
-    resolved: str | IO[Any] = regularize_path(file_path_or_object)
+    resolved: str | IO[Any] | ReadableBinaryProtocol = regularize_path(
+        file_path_or_object
+    )
 
     source_cls = options["handler"]
     if source_cls is not None and not (
@@ -1310,7 +1320,7 @@ def object_in_directory(
     Returns the object at ``object_path`` in an open ``directory`` — the file's single ``TTree`` or ``RNTuple``
     when ``object_path`` is None — or None when ``allow_missing`` and it is absent.
     """
-    file_path: str = directory.file.file_path
+    file_path = directory.file.file_path
     if object_path is None:
         objs: list[str] = directory.keys(
             filter_classname=["TTree", "ROOT::RNTuple"], cycle=False

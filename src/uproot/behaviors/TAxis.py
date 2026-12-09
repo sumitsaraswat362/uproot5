@@ -6,11 +6,17 @@ This module defines the behaviors of ``TAxis``, an axis of a histogram or profil
 
 from __future__ import annotations
 
-__lazy_modules__ = {"numpy", "operator"}
+__lazy_modules__ = {"numpy", "operator", "typing"}
 
 import operator
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from uproot._typing import NDArrayAny
 
 
 class AxisTraits:
@@ -21,21 +27,23 @@ class AxisTraits:
     labels; False otherwise.
     """
 
-    def __init__(self, axis):
+    _axis: TAxis
+
+    def __init__(self, axis: TAxis) -> None:
         self._axis = axis
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"AxisTraits({self._axis!r})"
 
     @property
-    def circular(self):
+    def circular(self) -> bool:
         """
         True if the axis "wraps around" (always False for ROOT histograms).
         """
         return False
 
     @property
-    def discrete(self):
+    def discrete(self) -> bool:
         """
         True if bins are discrete: if they have string-valued labels.
         """
@@ -47,7 +55,14 @@ class TAxis:
     Describes a histogram axis.
     """
 
-    def _bin_labels(self):
+    if TYPE_CHECKING:
+        _cached_bin_labels: list[str] | None
+
+        def member(
+            self, name: str, all: bool = False, none_if_missing: bool = False
+        ) -> Any: ...
+
+    def _bin_labels(self) -> list[str] | None:
         """
         The string-valued labels ordered by bin, or None if not every bin is
         labeled.
@@ -59,15 +74,15 @@ class TAxis:
             self._cached_bin_labels = self._compute_bin_labels()
         return self._cached_bin_labels
 
-    def _compute_bin_labels(self):
-        fNbins = self.member("fNbins")
+    def _compute_bin_labels(self) -> list[str] | None:
+        fNbins: int = self.member("fNbins")
         fLabels = self.member("fLabels", none_if_missing=True)
         if fLabels is None:
             return None
 
         # like ROOT's TAxis::GetBinLabel, the first label with a bin's number is
         # that bin's, and labels without a valid bin number are ignored
-        out = [None] * fNbins
+        out: list[str | None] = [None] * fNbins
         any_bin_numbers = False
         for label in fLabels:
             bin_number = label.member("@fUniqueID", none_if_missing=True) or 0
@@ -76,26 +91,26 @@ class TAxis:
                 out[bin_number - 1] = str(label)
 
         if all(x is not None for x in out):
-            return out
+            return cast("list[str]", out)
         elif not any_bin_numbers and len(fLabels) == fNbins:
             # no bin numbers at all; assume the labels were set in bin order
             return [str(x) for x in fLabels]
         else:
             return None
 
-    def __len__(self):
+    def __len__(self) -> int:
         """
         The number of bins in the axis.
         """
-        return self.member("fNbins")
+        return int(self.member("fNbins"))
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: Any) -> Any:
         """
         Returns the label at ``where`` if it exists or the interval at ``where``.
 
         The indexing assumes that ``flow=False``.
         """
-        fNbins = self.member("fNbins")
+        fNbins: int = self.member("fNbins")
         labels = self._bin_labels()
 
         if labels is not None:
@@ -120,13 +135,14 @@ class TAxis:
             return float(fXbins[index]), float(fXbins[index + 1])
 
         # the same edges as the numpy.linspace in intervals()
-        fXmin, fXmax = self.member("fXmin"), self.member("fXmax")
+        fXmin: float = self.member("fXmin")
+        fXmax: float = self.member("fXmax")
         step = (fXmax - fXmin) / fNbins
         low = index * step + fXmin
         high = fXmax if index + 1 == fNbins else (index + 1) * step + fXmin
         return low, high
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Any]:
         """
         Iterate over the output of ``__getitem__``.
         """
@@ -137,39 +153,41 @@ class TAxis:
         else:
             yield from self.intervals()
 
-    def __contains__(self, x):
+    def __contains__(self, x: object) -> bool:
         """
         Returns True if ``x`` is one of the labels or intervals for this axis;
         False otherwise.
         """
         return any(
-            x == y if isinstance(y, str) else numpy.array_equal(x, y) for y in self
+            x == y if isinstance(y, str) else numpy.array_equal(cast(Any, x), y)
+            for y in self
         )
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         """
         Two axes are equal if they have the same type and ``list(self) == list(other)``.
         """
         if type(self) is not type(other):
             return False
 
+        other_axis = other
         self_fNbins = self.member("fNbins")
-        other_fNbins = other.member("fNbins")
+        other_fNbins = other_axis.member("fNbins")
         if self_fNbins != other_fNbins:
             return False
 
         self_labels = self._bin_labels()
-        other_labels = other._bin_labels()
+        other_labels = other_axis._bin_labels()
 
         if self_labels is not None and other_labels is not None:
             return self_labels == other_labels
         elif self_labels is None and other_labels is None:
-            return numpy.array_equal(self.edges(), other.edges())
+            return numpy.array_equal(self.edges(), other_axis.edges())
         else:
             return False
 
     @property
-    def traits(self):
+    def traits(self) -> AxisTraits:
         """
         Describes read-only properties of a histogram axis.
 
@@ -179,39 +197,39 @@ class TAxis:
         return AxisTraits(self)
 
     @property
-    def low(self):
+    def low(self) -> float:
         """
         The low edge of the first normal (finite-width) bin.
 
         For ROOT histograms, numerical edges exist even if the axis also has
         string-valued labels.
         """
-        return self.member("fXmin")
+        return float(self.member("fXmin"))
 
     @property
-    def high(self):
+    def high(self) -> float:
         """
         The high edge of the last normal (finite-width) bin.
 
         For ROOT histograms, numerical edges exist even if the axis also has
         string-valued labels.
         """
-        return self.member("fXmax")
+        return float(self.member("fXmax"))
 
     @property
-    def width(self):
+    def width(self) -> float:
         """
         The average bin width (or only bin width if the binning is uniform).
         """
-        fNbins = self.member("fNbins")
+        fNbins: int = self.member("fNbins")
         fXbins = self.member("fXbins", none_if_missing=True)
 
         if fXbins is None or len(fXbins) != fNbins + 1:
-            return (self.member("fXmax") - self.member("fXmin")) / fNbins
+            return float((self.member("fXmax") - self.member("fXmin")) / fNbins)
         else:
-            return self.widths().mean()
+            return float(self.widths().mean())
 
-    def labels(self, flow=False):
+    def labels(self, flow: bool = False) -> list[str] | None:
         """
         Args:
             flow (bool): If True, include ``"underflow"`` and ``"overflow"``
@@ -233,7 +251,7 @@ class TAxis:
         else:
             return None
 
-    def edges(self, flow=False):
+    def edges(self, flow: bool = False) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include ``-inf`` and ``inf`` before and
@@ -251,7 +269,7 @@ class TAxis:
         For ROOT histograms, numerical edges exist even if the axis also has
         string-valued labels.
         """
-        fNbins = self.member("fNbins")
+        fNbins: int = self.member("fNbins")
         fXbins = self.member("fXbins", none_if_missing=True)
 
         if fXbins is None or len(fXbins) != fNbins + 1:
@@ -259,6 +277,7 @@ class TAxis:
                 self.member("fXmin"), self.member("fXmax"), fNbins + 1
             )
 
+        out: NDArrayAny
         if flow:
             out = numpy.empty(fNbins + 3, dtype=numpy.float64)
             out[0] = -numpy.inf
@@ -269,7 +288,7 @@ class TAxis:
 
         return out
 
-    def intervals(self, flow=False):
+    def intervals(self, flow: bool = False) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include ``[-inf, min]`` and ``[max, inf]``
@@ -286,7 +305,7 @@ class TAxis:
         For ROOT histograms, numerical intervals exist even if the axis also has
         string-valued labels.
         """
-        fNbins = self.member("fNbins")
+        fNbins: int = self.member("fNbins")
         fXbins = self.member("fXbins", none_if_missing=True)
 
         if fXbins is None or len(fXbins) != fNbins + 1:
@@ -294,6 +313,7 @@ class TAxis:
                 self.member("fXmin"), self.member("fXmax"), fNbins + 1
             )
 
+        out: NDArrayAny
         if flow:
             out = numpy.empty((fNbins + 2, 2), dtype=numpy.float64)
             out[0, 0] = -numpy.inf
@@ -307,7 +327,7 @@ class TAxis:
 
         return out
 
-    def centers(self, flow=False):
+    def centers(self, flow: bool = False) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include ``-inf`` and ``inf`` before and after
@@ -325,9 +345,9 @@ class TAxis:
         string-valued labels.
         """
         edges = self.edges(flow=flow)
-        return (edges[1:] + edges[:-1]) / 2.0
+        return cast("NDArrayAny", (edges[1:] + edges[:-1]) / 2.0)
 
-    def widths(self, flow=False):
+    def widths(self, flow: bool = False) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include ``-inf`` and ``inf`` before and after
@@ -344,7 +364,7 @@ class TAxis:
         For ROOT histograms, numerical bin widths exist even if the axis also has
         string-valued labels.
         """
-        fNbins = self.member("fNbins")
+        fNbins: int = self.member("fNbins")
         fXbins = self.member("fXbins", none_if_missing=True)
 
         if not flow and (fXbins is None or len(fXbins) != fNbins + 1):

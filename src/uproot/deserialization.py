@@ -92,7 +92,7 @@ def compile_class(
             cls = new_scope.get(uproot.model.classname_encode(name))
         if cls is None:
             cls = file.class_named(name, version)
-        return cls  # type: ignore[no-any-return]
+        return cls
 
     new_scope["c"] = c
     new_scope["af"] = uproot._awkwardforth
@@ -397,7 +397,7 @@ class DeserializationError(Exception):
         chunk: uproot.source.chunk.Chunk,
         cursor: uproot.source.cursor.Cursor,
         context: MutableMapping[str, Any],
-        file_path: str | None,
+        file_path: Any,
     ) -> None:
         self.message = message
         self.chunk = chunk

@@ -8,7 +8,12 @@ from __future__ import annotations
 
 __lazy_modules__ = {"numpy"}
 
+from typing import TYPE_CHECKING, Any, Literal, overload
+
 import numpy
+
+if TYPE_CHECKING:
+    from uproot._typing import NDArrayAny
 
 # ['@fUniqueID', '@fBits', 'fName', 'fTitle', 'fLineColor', 'fLineStyle',
 #  'fLineWidth', 'fFillColor', 'fFillStyle', 'fMarkerColor', 'fMarkerStyle',
@@ -21,11 +26,17 @@ class TGraphAsymmErrors:
     Behaviors for TGraphAsymmErrors: get values and errors as NumPy arrays.
     """
 
-    def _normalize_array(self, key):
+    if TYPE_CHECKING:
+
+        def member(
+            self, name: str, all: bool = False, none_if_missing: bool = False
+        ) -> Any: ...
+
+    def _normalize_array(self, key: str) -> NDArrayAny:
         values = self.member(key)
         return numpy.asarray(values, dtype=values.dtype.newbyteorder("="))
 
-    def _reduce_errors(self, which, lowkey, highkey):
+    def _reduce_errors(self, which: str, lowkey: str, highkey: str) -> NDArrayAny:
         if which == "low":
             return self._normalize_array(lowkey)
         elif which == "high":
@@ -39,7 +50,22 @@ class TGraphAsymmErrors:
         else:
             raise AssertionError(f"errors has validated which, but it is {which!r}")
 
-    def values(self, axis="both"):
+    @overload
+    def values(self, axis: Literal[0, -2, "x", 1, -1, "y"]) -> NDArrayAny: ...
+
+    @overload
+    def values(
+        self, axis: Literal["both"] = "both"
+    ) -> tuple[NDArrayAny, NDArrayAny]: ...
+
+    @overload
+    def values(
+        self, axis: int | str = "both"
+    ) -> NDArrayAny | tuple[NDArrayAny, NDArrayAny]: ...
+
+    def values(
+        self, axis: int | str = "both"
+    ) -> NDArrayAny | tuple[NDArrayAny, NDArrayAny]:
         """
         Args:
             axis (int or str): If ``0``, ``-2``, or ``"x"``, get the *x* axis.
@@ -61,7 +87,24 @@ class TGraphAsymmErrors:
                 "axis must be 0 (-2, 'x'), 1 (-1, 'y'), or 'both' for a TGraphAsymmErrors"
             )
 
-    def errors(self, which, axis="both"):
+    @overload
+    def errors(
+        self, which: str, axis: Literal[0, -2, "x", 1, -1, "y"]
+    ) -> NDArrayAny: ...
+
+    @overload
+    def errors(
+        self, which: str, axis: Literal["both"] = "both"
+    ) -> tuple[NDArrayAny, NDArrayAny]: ...
+
+    @overload
+    def errors(
+        self, which: str, axis: int | str = "both"
+    ) -> NDArrayAny | tuple[NDArrayAny, NDArrayAny]: ...
+
+    def errors(
+        self, which: str, axis: int | str = "both"
+    ) -> NDArrayAny | tuple[NDArrayAny, NDArrayAny]:
         """
         Args:
             which (str): If ``"low"`` or ``"high"``, get the low-side or

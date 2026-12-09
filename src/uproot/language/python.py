@@ -10,17 +10,26 @@ the default language.
 
 from __future__ import annotations
 
-__lazy_modules__ = {"ast", "warnings"}
+__lazy_modules__ = {"ast", "typing", "warnings"}
 
 import ast
 import warnings
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy
 
 import uproot
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from collections.abc import Set as AbstractSet
 
-def _expression_to_node(expression, file_path, object_path):
+    import uproot.behaviors.TBranch
+
+
+def _expression_to_node(
+    expression: str, file_path: str | None, object_path: str | None
+) -> ast.Module:
     try:
         node = ast.parse(expression)
     except SyntaxError as err:
@@ -37,7 +46,7 @@ def _expression_to_node(expression, file_path, object_path):
     return node
 
 
-def _attribute_to_dotted_name(node):
+def _attribute_to_dotted_name(node: ast.AST) -> str | None:
     if isinstance(node, ast.Attribute):
         tmp = _attribute_to_dotted_name(node.value)
         if tmp is None:
@@ -52,7 +61,13 @@ def _attribute_to_dotted_name(node):
         return None
 
 
-def _walk_ast_yield_symbols(node, keys, aliases, functions, getter):
+def _walk_ast_yield_symbols(
+    node: Any,
+    keys: AbstractSet[str] | Iterable[str],
+    aliases: Mapping[str, str],
+    functions: Mapping[str, Callable[..., Any]],
+    getter: str,
+) -> Iterator[str]:
     if (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
@@ -79,8 +94,9 @@ def _walk_ast_yield_symbols(node, keys, aliases, functions, getter):
         # treat it as a branch symbol even if a branch shares the name.
         for x in node.args:
             yield from _walk_ast_yield_symbols(x, keys, aliases, functions, getter)
-        for x in node.keywords:
-            yield from _walk_ast_yield_symbols(x, keys, aliases, functions, getter)
+        kw: Any
+        for kw in node.keywords:
+            yield from _walk_ast_yield_symbols(kw, keys, aliases, functions, getter)
 
     elif isinstance(node, ast.Name):
         if node.id in keys or node.id in aliases:
@@ -115,7 +131,13 @@ def _walk_ast_yield_symbols(node, keys, aliases, functions, getter):
         pass
 
 
-def _ast_as_branch_expression(node, keys, aliases, functions, getter):
+def _ast_as_branch_expression(
+    node: Any,
+    keys: AbstractSet[str],
+    aliases: Mapping[str, str],
+    functions: Mapping[str, Callable[..., Any]],
+    getter: str,
+) -> Any:
     if (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
@@ -141,7 +163,9 @@ def _ast_as_branch_expression(node, keys, aliases, functions, getter):
                 uproot.exceptions.NameConflictWarning,
                 stacklevel=1,
             )
-        new_func = ast.parse(f"function[{node.func.id!r}]").body[0].value
+        new_func = cast(
+            ast.Expr, ast.parse(f"function[{node.func.id!r}]").body[0]
+        ).value
         new_args = [
             _ast_as_branch_expression(x, keys, aliases, functions, getter)
             for x in node.args
@@ -157,9 +181,9 @@ def _ast_as_branch_expression(node, keys, aliases, functions, getter):
 
     elif isinstance(node, ast.Name):
         if node.id in keys or node.id in aliases:
-            return ast.parse(f"get({node.id!r})").body[0].value
+            return cast(ast.Expr, ast.parse(f"get({node.id!r})").body[0]).value
         elif node.id in functions:
-            return ast.parse(f"function[{node.id!r}]").body[0].value
+            return cast(ast.Expr, ast.parse(f"function[{node.id!r}]").body[0]).value
         else:
             raise KeyError(node.id)
 
@@ -169,12 +193,12 @@ def _ast_as_branch_expression(node, keys, aliases, functions, getter):
             value = _ast_as_branch_expression(
                 node.value, keys, aliases, functions, getter
             )
-            new_node = ast.Attribute(value, node.attr, node.ctx)
-            new_node.lineno = getattr(node, "lineno", 1)
-            new_node.col_offset = getattr(node, "col_offset", 0)
-            return new_node
+            new_attr = ast.Attribute(value, node.attr, node.ctx)
+            new_attr.lineno = getattr(node, "lineno", 1)
+            new_attr.col_offset = getattr(node, "col_offset", 0)
+            return new_attr
         elif name in keys or name in aliases:
-            return ast.parse(f"get({name!r})").body[0].value
+            return cast(ast.Expr, ast.parse(f"get({name!r})").body[0]).value
         else:
             # implicitly means functions and getter can't have dots in their names
             raise KeyError(name)
@@ -186,10 +210,10 @@ def _ast_as_branch_expression(node, keys, aliases, functions, getter):
             args.append(
                 _ast_as_branch_expression(field_value, keys, aliases, functions, getter)
             )
-        new_node = type(node)(*args)
-        new_node.lineno = getattr(node, "lineno", 1)
-        new_node.col_offset = getattr(node, "col_offset", 0)
-        return new_node
+        new_ast: Any = type(node)(*args)
+        new_ast.lineno = getattr(node, "lineno", 1)
+        new_ast.col_offset = getattr(node, "col_offset", 0)
+        return new_ast
 
     elif isinstance(node, list):
         return [
@@ -201,16 +225,24 @@ def _ast_as_branch_expression(node, keys, aliases, functions, getter):
 
 
 def _expression_to_function(
-    expression, keys, aliases, functions, getter, scope, file_path, object_path
-):
+    expression: str,
+    keys: AbstractSet[str],
+    aliases: Mapping[str, str],
+    functions: Mapping[str, Callable[..., Any]],
+    getter: str,
+    scope: Mapping[str, Any],
+    file_path: str | None,
+    object_path: str | None,
+) -> Callable[[], Any]:
     if expression in keys:
         return lambda: scope[getter](expression)
 
     else:
         node = _expression_to_node(expression, file_path, object_path)
         try:
+            body0 = cast(ast.Expr, node.body[0])
             expr = _ast_as_branch_expression(
-                node.body[0].value, keys, aliases, functions, getter
+                body0.value, keys, aliases, functions, getter
             )
         except KeyError as err:
             raise uproot.KeyInFileError(
@@ -220,15 +252,24 @@ def _expression_to_function(
                 object_path=object_path,
             ) from err
 
-        function = ast.parse("lambda: None").body[0].value
+        function = cast(
+            ast.Lambda, cast(ast.Expr, ast.parse("lambda: None").body[0]).value
+        )
         function.body = expr
-        expression = ast.Expression(function)
-        expression.lineno = getattr(function, "lineno", 1)
-        expression.col_offset = getattr(function, "col_offset", 0)
-        return eval(compile(expression, "<dynamic>", "eval"), scope)
+        compiled_expr = ast.Expression(function)
+        compiled_expr_any: Any = compiled_expr
+        compiled_expr_any.lineno = getattr(function, "lineno", 1)
+        compiled_expr_any.col_offset = getattr(function, "col_offset", 0)
+        return cast(
+            "Callable[[], Any]",
+            eval(
+                compile(compiled_expr, "<dynamic>", "eval"),
+                cast("dict[str, Any]", scope),
+            ),
+        )
 
 
-def _vectorized_erf(complement):
+def _vectorized_erf(complement: bool) -> Callable[[Any], Any]:
     a1 = 0.254829592
     a2 = -0.284496736
     a3 = 1.421413741
@@ -236,7 +277,7 @@ def _vectorized_erf(complement):
     a5 = 1.061405429
     p = 0.3275911
 
-    def erf(values):
+    def erf(values: Any) -> Any:
         t = 1.0 / (numpy.absolute(values) * p + 1)
         y = 1.0 - ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t * numpy.exp(
             numpy.negative(numpy.square(values))
@@ -249,7 +290,7 @@ def _vectorized_erf(complement):
     return erf
 
 
-def _vectorized_gamma(logarithm):
+def _vectorized_gamma(logarithm: bool) -> Callable[[Any], Any]:
     cofs = (
         76.18009173,
         -86.50532033,
@@ -260,7 +301,7 @@ def _vectorized_gamma(logarithm):
     )
     stp = 2.50662827465
 
-    def lgamma(values):
+    def lgamma(values: Any) -> Any:
         x = values - 1.0
         tmp = x + 5.5
         with numpy.errstate(invalid="ignore"):
@@ -302,7 +343,7 @@ class PythonLanguage(uproot.language.Language):
     name contains dots does not need to be loaded with ``get("some.thing")``.
     """
 
-    default_functions = {
+    default_functions: dict[str, Callable[..., Any]] = {
         "abs": numpy.absolute,
         "absolute": numpy.absolute,
         "acos": numpy.arccos,
@@ -365,35 +406,39 @@ class PythonLanguage(uproot.language.Language):
         "where": numpy.where,
     }
 
-    def __init__(self, functions=None, getter="get"):
+    def __init__(
+        self,
+        functions: Mapping[str, Callable[..., Any]] | None = None,
+        getter: str = "get",
+    ) -> None:
         if functions is None:
-            self._functions = self.default_functions
+            self._functions: dict[str, Callable[..., Any]] = self.default_functions
         else:
             self._functions = dict(functions)
         self._getter = getter
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "uproot.language.python.PythonLanguage()"
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return isinstance(other, PythonLanguage)
 
     @property
-    def functions(self):
+    def functions(self) -> dict[str, Callable[..., Any]]:
         """
         Mapping from function name to function (dict).
         """
         return self._functions
 
     @property
-    def getter(self):
+    def getter(self) -> str:
         """
         Name of the function that extracts branches by name; needed for
         branches whose names are not valid Python symbols.
         """
         return self._getter
 
-    def getter_of(self, name):
+    def getter_of(self, name: str) -> str:
         """
         Returns a string, an expression in which the ``getter`` is getting
         ``name`` as a quoted string.
@@ -402,7 +447,14 @@ class PythonLanguage(uproot.language.Language):
         """
         return f"{self._getter}({name!r})"
 
-    def free_symbols(self, expression, keys, aliases, file_path, object_path):
+    def free_symbols(
+        self,
+        expression: str,
+        keys: AbstractSet[str] | Iterable[str],
+        aliases: Mapping[str, str],
+        file_path: str | None,
+        object_path: str | None,
+    ) -> list[str]:
         """
         Args:
             expression (str): The expression to analyze.
@@ -435,14 +487,14 @@ class PythonLanguage(uproot.language.Language):
 
     def compute_expressions(
         self,
-        hasbranches,
-        arrays,
-        expression_context,
-        keys,
-        aliases,
-        file_path,
-        object_path,
-    ):
+        hasbranches: uproot.behaviors.TBranch.HasBranches,
+        arrays: Mapping[str, Any],
+        expression_context: list[tuple[str, dict[str, Any]]],
+        keys: AbstractSet[str],
+        aliases: Mapping[str, str],
+        file_path: str | None,
+        object_path: str | None,
+    ) -> dict[str, Any]:
         """
         Args:
             hasbranches (:doc:`uproot.behaviors.TBranch.HasBranches`): The
@@ -458,8 +510,10 @@ class PythonLanguage(uproot.language.Language):
 
         Computes an array for each expression.
         """
-        values = {}
+        values: dict[str, Any] = {}
 
+        shorter: AbstractSet[str] | Mapping[str, str]
+        longer: AbstractSet[str] | Mapping[str, str]
         if len(aliases) < len(keys):
             shorter, longer = aliases, keys
         else:
@@ -472,7 +526,9 @@ class PythonLanguage(uproot.language.Language):
                     stacklevel=1,
                 )
 
-        def getter(name):
+        scope: dict[str, Any] = {}
+
+        def getter(name: str) -> Any:
             if name not in values:
                 values[name] = _expression_to_function(
                     aliases[name],
@@ -486,7 +542,8 @@ class PythonLanguage(uproot.language.Language):
                 )()
             return values[name]
 
-        scope = {self._getter: getter, "function": self._functions}
+        scope[self._getter] = getter
+        scope["function"] = self._functions
         for _, context in expression_context:
             for branch in context["branches"]:
                 array = arrays[branch.cache_key]
@@ -501,7 +558,7 @@ class PythonLanguage(uproot.language.Language):
                 if name in keys:
                     values[name] = array
 
-        output = {}
+        output: dict[str, Any] = {}
         is_pandas = False
         for expression, context in expression_context:
             if context["is_primary"] and not context["is_cut"]:
@@ -518,7 +575,7 @@ class PythonLanguage(uproot.language.Language):
                 if uproot._util.from_module(output[expression], "pandas"):
                     is_pandas = True
 
-        cut = None
+        cut: Any = None
         for expression, context in expression_context:
             if context["is_primary"] and context["is_cut"]:
                 cut = _expression_to_function(

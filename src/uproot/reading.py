@@ -11,8 +11,6 @@ and :doc:`uproot.reading.ReadOnlyKey` (``TKey``).
 from __future__ import annotations
 
 __lazy_modules__ = {
-    "pathlib",
-    "typing",
     "uproot.behaviors.TBranch",
     "uproot.source.fsspec",
     "uuid",
@@ -23,25 +21,96 @@ import struct
 import sys
 import uuid
 from collections.abc import Mapping, MutableMapping
-from pathlib import Path
-from typing import IO
+from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, Self, cast, overload
 
 import uproot
 import uproot.behaviors.TBranch
 import uproot.source.fsspec
 from uproot._util import no_filter
 
+if TYPE_CHECKING:
+    import datetime
+    import os
+    from collections.abc import Iterator
+    from types import TracebackType
 
-def open(
-    path: str | Path | IO | dict[str | Path | IO, str],
+    import uproot._util
+    import uproot.behaviors.RNTuple
+    import uproot.cache
+    import uproot.compression
+    import uproot.containers
+    import uproot.deserialization
+    import uproot.exceptions
+    import uproot.interpretation.identify
+    import uproot.model
+    import uproot.source.chunk
+    import uproot.source.cursor
+    import uproot.source.futures
+    import uproot.streamers
+    from uproot._typing import (
+        ExecutorProtocol,
+        FilterLike,
+        PathLike,
+        ReadableBinaryProtocol,
+        SupportsWrite,
+    )
+
+
+class _OpenCallable(Protocol):
+    __name__: str
+    __qualname__: str
+    defaults: dict[str, Any]
+
+    @overload
+    def __call__(
+        self,
+        path: os.PathLike[str] | ReadableBinaryProtocol,
+        *,
+        object_cache: MutableMapping[Any, Any] | int | None = 100,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "100 MB",
+        custom_classes: MutableMapping[str, Any] | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        **options: Any,
+    ) -> ReadOnlyDirectory: ...
+
+    @overload
+    def __call__(
+        self,
+        path: str | dict[Any, str],
+        *,
+        object_cache: MutableMapping[Any, Any] | int | None = 100,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "100 MB",
+        custom_classes: MutableMapping[str, Any] | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        **options: Any,
+    ) -> Any: ...
+
+    @overload
+    def __call__(
+        self,
+        path: PathLike | ReadableBinaryProtocol | dict[Any, str],
+        *,
+        object_cache: MutableMapping[Any, Any] | int | None = 100,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "100 MB",
+        custom_classes: MutableMapping[str, Any] | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        **options: Any,
+    ) -> Any: ...
+
+
+def _open(
+    path: PathLike | ReadableBinaryProtocol | dict[Any, str],
     *,
-    object_cache=100,
-    array_cache="100 MB",
-    custom_classes=None,
-    decompression_executor=None,
-    interpretation_executor=None,
-    **options,
-):
+    object_cache: MutableMapping[Any, Any] | int | None = 100,
+    array_cache: MutableMapping[Any, Any] | int | str | None = "100 MB",
+    custom_classes: MutableMapping[str, Any] | None = None,
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    **options: Any,
+) -> Any:
     """
     Args:
         path (str or ``pathlib.Path``): The filesystem path or remote URL of
@@ -140,14 +209,16 @@ def open(
     for security reasons, it is recommended basic authentication only be used
     for HTTPS resources.
     """
+    raw_file_path: Any
+    object_path: str | None
     if isinstance(path, dict) and len(path) == 1:
-        ((file_path, object_path),) = path.items()
+        ((raw_file_path, object_path),) = path.items()
 
     elif isinstance(path, str):
-        file_path, object_path = uproot._util.file_object_path_split(path)
+        raw_file_path, object_path = uproot._util.file_object_path_split(path)
 
     else:
-        file_path = path
+        raw_file_path = path
         object_path = None
 
     # Support path objects that carry fsspec storage_options (e.g. UPath from
@@ -155,18 +226,18 @@ def open(
     # ever gains __fspath__ the options aren't lost when it is converted to str.
     # Caller-provided kwargs take precedence over path-embedded options.
     # Only sources that forward them to fsspec can use these options.
-    if hasattr(file_path, "storage_options") and not isinstance(
-        file_path, (str, bytes)
+    if hasattr(raw_file_path, "storage_options") and not isinstance(
+        raw_file_path, (str, bytes)
     ):
         handler = options.get("handler")
         if handler is None or (
             isinstance(handler, type)
             and issubclass(handler, uproot.source.fsspec.FSSpecSource)
         ):
-            options = {**file_path.storage_options, **options}
-        file_path = str(file_path)
+            options = {**raw_file_path.storage_options, **options}
+        raw_file_path = str(raw_file_path)
 
-    file_path = uproot._util.regularize_path(file_path)
+    file_path: Any = uproot._util.regularize_path(raw_file_path)
     uproot._util._check_unknown_options(options, file_path)
 
     if not isinstance(file_path, str) and not (
@@ -194,6 +265,10 @@ def open(
         return file.root_directory[object_path]
 
 
+open: _OpenCallable = cast(_OpenCallable, _open)
+open.__name__ = "open"
+open.__qualname__ = "open"
+
 open.defaults = {
     "handler": None,
     "timeout": None,
@@ -207,8 +282,8 @@ open.defaults = {
 }
 
 
-class _OpenDefaults(dict):
-    def __init__(self):
+class _OpenDefaults(dict[Any, Any]):
+    def __init__(self) -> None:
         raise NotImplementedError  # kept for backwards compatibility
 
 
@@ -245,8 +320,24 @@ class CommonFileMethods:
     in ``uproot.must_be_attached``.
     """
 
+    _file_path: PathLike | ReadableBinaryProtocol | IO[Any] | None
+    _options: dict[str, Any]
+    _fVersion: int
+    _fBEGIN: int
+    _fEND: int
+    _fSeekFree: int
+    _fNbytesFree: int
+    _nfree: int
+    _fNbytesName: int
+    _fUnits: int
+    _fCompress: int
+    _fSeekInfo: int
+    _fNbytesInfo: int
+    _fUUID_version: int
+    _fUUID: bytes
+
     @property
-    def file_path(self):
+    def file_path(self) -> PathLike | ReadableBinaryProtocol | IO[Any] | None:
         """
         The original path to the file (converted to ``str`` if it was originally
         a ``pathlib.Path``).
@@ -254,7 +345,7 @@ class CommonFileMethods:
         return self._file_path
 
     @property
-    def options(self):
+    def options(self) -> dict[str, Any]:
         """
         The dict of ``options`` originally passed to the file constructor.
 
@@ -267,7 +358,7 @@ class CommonFileMethods:
         return self._options
 
     @property
-    def root_version(self):
+    def root_version(self) -> str:
         """
         Version of ROOT used to write the file as a string.
 
@@ -277,7 +368,7 @@ class CommonFileMethods:
         return "{}.{:02d}/{:02d}".format(*self.root_version_tuple)
 
     @property
-    def root_version_tuple(self):
+    def root_version_tuple(self) -> tuple[int, int, int]:
         """
         Version of ROOT used to write teh file as a tuple.
 
@@ -296,7 +387,7 @@ class CommonFileMethods:
         return major, minor, version
 
     @property
-    def is_64bit(self):
+    def is_64bit(self) -> bool:
         """
         True if the ROOT file is 64-bit ready; False otherwise.
 
@@ -311,7 +402,7 @@ class CommonFileMethods:
         return self._fVersion >= 1000000
 
     @property
-    def compression(self):
+    def compression(self) -> uproot.compression.Compression:
         """
         A :doc:`uproot.compression.Compression` object describing the
         compression setting for the ROOT file.
@@ -327,10 +418,13 @@ class CommonFileMethods:
 
         See :ref:`uproot.reading.CommonFileMethods.fCompress`.
         """
-        return uproot.compression.Compression.from_code(self._fCompress)
+        return cast(
+            "uproot.compression.Compression",
+            uproot.compression.Compression.from_code(self._fCompress),
+        )
 
     @property
-    def hex_uuid(self):
+    def hex_uuid(self) -> str:
         """
         The unique identifier (UUID) of the ROOT file expressed as a hexadecimal
         string.
@@ -342,7 +436,7 @@ class CommonFileMethods:
         return "-".join([out[0:8], out[8:12], out[12:16], out[16:20], out[20:32]])
 
     @property
-    def uuid(self):
+    def uuid(self) -> uuid.UUID:
         """
         The unique identifier (UUID) of the ROOT file expressed as a Python
         ``uuid.UUID`` object.
@@ -353,7 +447,7 @@ class CommonFileMethods:
         return uuid.UUID(self.hex_uuid.replace("-", ""))
 
     @property
-    def fVersion(self):
+    def fVersion(self) -> int:
         """
         Raw version information for the ROOT file; this number is used to derive
         :ref:`uproot.reading.CommonFileMethods.root_version`,
@@ -363,7 +457,7 @@ class CommonFileMethods:
         return self._fVersion
 
     @property
-    def fBEGIN(self):
+    def fBEGIN(self) -> int:
         """
         The seek point (int) for the first data record, past the TFile header.
 
@@ -372,14 +466,14 @@ class CommonFileMethods:
         return self._fBEGIN
 
     @property
-    def fEND(self):
+    def fEND(self) -> int:
         """
         The seek point (int) to the last free word at the end of the ROOT file.
         """
         return self._fEND
 
     @property
-    def fSeekFree(self):
+    def fSeekFree(self) -> int:
         """
         The seek point (int) to the ``TFree`` data, for managing empty spaces
         in a ROOT file (filesystem-like fragmentation).
@@ -387,7 +481,7 @@ class CommonFileMethods:
         return self._fSeekFree
 
     @property
-    def fNbytesFree(self):
+    def fNbytesFree(self) -> int:
         """
         The number of bytes in the ``TFree`` data, for managing empty spaces
         in a ROOT file (filesystem-like fragmentation).
@@ -395,7 +489,7 @@ class CommonFileMethods:
         return self._fNbytesFree
 
     @property
-    def nfree(self):
+    def nfree(self) -> int:
         """
         The number of objects in the ``TFree`` data, for managing empty spaces
         in a ROOT file (filesystem-like fragmentation).
@@ -403,7 +497,7 @@ class CommonFileMethods:
         return self._nfree
 
     @property
-    def fNbytesName(self):
+    def fNbytesName(self) -> int:
         """
         The number of bytes in the filename (``TNamed``) that is embedded in
         the ROOT file.
@@ -411,7 +505,7 @@ class CommonFileMethods:
         return self._fNbytesName
 
     @property
-    def fUnits(self):
+    def fUnits(self) -> int:
         """
         Number of bytes in the serialization of file seek points, which can either
         be 4 or 8.
@@ -419,7 +513,7 @@ class CommonFileMethods:
         return self._fUnits
 
     @property
-    def fCompress(self):
+    def fCompress(self) -> int:
         """
         The raw integer describing the compression setting for the ROOT file.
 
@@ -437,7 +531,7 @@ class CommonFileMethods:
         return self._fCompress
 
     @property
-    def fSeekInfo(self):
+    def fSeekInfo(self) -> int:
         """
         The seek point (int) to the ``TStreamerInfo`` data, where
         :ref:`uproot.reading.ReadOnlyFile.streamers` are located.
@@ -445,7 +539,7 @@ class CommonFileMethods:
         return self._fSeekInfo
 
     @property
-    def fNbytesInfo(self):
+    def fNbytesInfo(self) -> int:
         """
         The number of bytes in the ``TStreamerInfo`` data, where
         :ref:`uproot.reading.ReadOnlyFile.streamers` are located.
@@ -453,7 +547,7 @@ class CommonFileMethods:
         return self._fNbytesInfo
 
     @property
-    def fUUID(self):
+    def fUUID(self) -> bytes:
         """
         The unique identifier (UUID) of the ROOT file as a raw bytestring
         (Python ``bytes``).
@@ -484,7 +578,7 @@ class DetachedFile(CommonFileMethods):
     in ``uproot.must_be_attached``.
     """
 
-    def __init__(self, file):
+    def __init__(self, file: CommonFileMethods) -> None:
         self._file_path = file._file_path
         self._options = file._options
         self._fVersion = file._fVersion
@@ -579,17 +673,27 @@ class ReadOnlyFile(CommonFileMethods):
     for a specification of ``TFile`` header fields.
     """
 
+    _object_cache: MutableMapping[Any, Any] | None
+    _array_cache: MutableMapping[Any, Any] | None
+    _custom_classes: MutableMapping[str, Any] | None
+    _decompression_executor: ExecutorProtocol
+    _interpretation_executor: ExecutorProtocol
+    _streamers: dict[str, dict[int, uproot.streamers.Model_TStreamerInfo]] | None
+    _streamer_rules: list[str] | None
+    _source: uproot.source.chunk.Source
+    _begin_chunk: uproot.source.chunk.Chunk
+
     def __init__(
         self,
-        file_path: str | Path | IO,
+        file_path: PathLike | ReadableBinaryProtocol | IO[Any],
         *,
-        object_cache=100,
-        array_cache="100 MB",
-        custom_classes=None,
-        decompression_executor=None,
-        interpretation_executor=None,
-        **options,
-    ):
+        object_cache: MutableMapping[Any, Any] | int | None = 100,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "100 MB",
+        custom_classes: MutableMapping[str, Any] | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        **options: Any,
+    ) -> None:
         self._file_path = file_path
         self.object_cache = object_cache
         self.array_cache = array_cache
@@ -607,10 +711,10 @@ class ReadOnlyFile(CommonFileMethods):
 
         self.hook_before_create_source()
 
-        source_cls, file_path = uproot._util.file_path_to_source_class(
+        source_cls, resolved_file_path = uproot._util.file_path_to_source_class(
             file_path, self._options
         )
-        self._source = source_cls(file_path, **self._options)
+        self._source = cast(Any, source_cls)(resolved_file_path, **self._options)
 
         self.hook_before_get_chunks()
 
@@ -671,19 +775,19 @@ class ReadOnlyFile(CommonFileMethods):
 
         if magic != b"root":
             raise ValueError(f"""not a ROOT file: first four bytes are {magic!r}
-in file {file_path}""")
+in file {resolved_file_path}""")
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<ReadOnlyFile {self._file_path!r} at 0x{id(self):012x}>"
 
     @property
-    def detached(self):
+    def detached(self) -> DetachedFile:
         """
         A :doc:`uproot.reading.DetachedFile` version of this file.
         """
         return DetachedFile(self)
 
-    def close(self):
+    def close(self) -> None:
         """
         Explicitly close the file.
 
@@ -696,21 +800,21 @@ in file {file_path}""")
         :ref:`uproot.reading.ReadOnlyFile.object_cache` would still be
         accessible.
         """
-        source = getattr(self, "_source", None)
+        source: Any = getattr(self, "_source", None)
         if hasattr(source, "close"):
             source.close()
-        decompression_executor = getattr(self, "_decompression_executor", None)
+        decompression_executor: Any = getattr(self, "_decompression_executor", None)
         if hasattr(decompression_executor, "shutdown"):
             decompression_executor.shutdown()
-        interpretation_executor = getattr(self, "_interpretation_executor", None)
+        interpretation_executor: Any = getattr(self, "_interpretation_executor", None)
         if hasattr(interpretation_executor, "shutdown"):
             interpretation_executor.shutdown()
 
-    def __del__(self):
+    def __del__(self) -> None:
         self.close()
 
     @property
-    def closed(self):
+    def closed(self) -> bool:
         """
         True if the file has been closed; False otherwise.
 
@@ -726,15 +830,20 @@ in file {file_path}""")
         """
         return self._source.closed
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         self._source.__enter__()
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self.close()
 
     @property
-    def source(self):
+    def source(self) -> uproot.source.chunk.Source:
         """
         The :doc:`uproot.source.chunk.Source` associated with this file, which
         is the "physical layer" that knows how to communicate with local file
@@ -744,7 +853,7 @@ in file {file_path}""")
         return self._source
 
     @property
-    def object_cache(self):
+    def object_cache(self) -> MutableMapping[Any, Any] | None:
         """
         A cache used to hold previously extracted objects, so that code like
 
@@ -765,7 +874,7 @@ in file {file_path}""")
         return self._object_cache
 
     @object_cache.setter
-    def object_cache(self, value):
+    def object_cache(self, value: MutableMapping[Any, Any] | int | None) -> None:
         if value is None or isinstance(value, MutableMapping):
             self._object_cache = value
         elif uproot._util.isint(value):
@@ -774,7 +883,7 @@ in file {file_path}""")
             raise TypeError("object_cache must be None, a MutableMapping, or an int")
 
     @property
-    def array_cache(self):
+    def array_cache(self) -> MutableMapping[Any, Any] | None:
         """
         A cache used to hold previously extracted arrays, so that code like
 
@@ -795,7 +904,7 @@ in file {file_path}""")
         return self._array_cache
 
     @array_cache.setter
-    def array_cache(self, value):
+    def array_cache(self, value: MutableMapping[Any, Any] | int | str | None) -> None:
         if value is None or isinstance(value, MutableMapping):
             self._array_cache = value
         elif uproot._util.isint(value) or isinstance(value, str):
@@ -806,7 +915,7 @@ in file {file_path}""")
             )
 
     @property
-    def root_directory(self):
+    def root_directory(self) -> ReadOnlyDirectory:
         """
         The root ``TDirectory`` of the file
         (:doc:`uproot.reading.ReadOnlyDirectory`).
@@ -819,7 +928,12 @@ in file {file_path}""")
             self,
         )
 
-    def show_streamers(self, classname=None, version="max", stream=sys.stdout):
+    def show_streamers(
+        self,
+        classname: str | None = None,
+        version: int | str = "max",
+        stream: SupportsWrite = sys.stdout,
+    ) -> None:
         """
         Args:
             classname (None or str): If None, all streamers that are
@@ -851,22 +965,25 @@ in file {file_path}""")
                 fE: double (TStreamerBasicType)
         """
         classname = uproot.model.classname_regularize(classname)
+        names: list[tuple[str, int]]
         if classname is None:
             names = []
             for name, streamer_versions in self.streamers.items():
-                for version in streamer_versions:
-                    names.append((name, version))
+                for streamer_version in streamer_versions:
+                    names.append((name, streamer_version))
         else:
             names = self.streamer_dependencies(classname, version=version)
         first = True
-        for name, version in names:
+        for name, streamer_version in names:
             if not first:
                 stream.write("\n")
-            self.streamers[name][version].show(stream=stream)
+            self.streamers[name][streamer_version].show(stream=stream)
             first = False
 
     @property
-    def streamers(self):
+    def streamers(
+        self,
+    ) -> dict[str, dict[int, uproot.streamers.Model_TStreamerInfo]]:
         """
         A list of :doc:`uproot.streamers.Model_TStreamerInfo` objects
         representing the ``TStreamerInfos`` in the ROOT file.
@@ -885,9 +1002,11 @@ in file {file_path}""")
         import uproot.streamers
 
         if self._streamers is None:
+            streamers: dict[str, dict[int, uproot.streamers.Model_TStreamerInfo]] = {}
+            streamer_rules: list[str] = []
             if self._fSeekInfo == 0:
-                self._streamers = {}
-                self._streamer_rules = []
+                self._streamers = streamers
+                self._streamer_rules = streamer_rules
 
             else:
                 key_cursor = uproot.source.cursor.Cursor(self._fSeekInfo)
@@ -930,26 +1049,26 @@ in file {file_path}""")
                     streamer_chunk, streamer_cursor, {}, self, self.detached, None
                 )
 
-                self._streamers = {}
-                self._streamer_rules = []
-
                 for x in tlist:
                     if isinstance(x, uproot.streamers.Model_TStreamerInfo):
-                        if x.name not in self._streamers:
-                            self._streamers[x.name] = {}
-                        self._streamers[x.name][x.class_version] = x
+                        if x.name not in streamers:
+                            streamers[x.name] = {}
+                        streamers[x.name][x.class_version] = x
 
                     elif isinstance(x, uproot.models.TList.Model_TList) and all(
                         isinstance(y, uproot.models.TObjString.Model_TObjString)
                         for y in x
                     ):
-                        self._streamer_rules.extend([str(y) for y in x])
+                        streamer_rules.extend([str(y) for y in x])
 
                     else:
                         raise ValueError(
                             f"""unexpected type in TList of streamers and streamer rules: {type(x)}
 in file {self._file_path}"""
                         )
+
+                self._streamers = streamers
+                self._streamer_rules = streamer_rules
 
                 self.hook_after_interpret_streamers(
                     key_chunk=key_chunk,
@@ -962,7 +1081,7 @@ in file {self._file_path}"""
         return self._streamers
 
     @property
-    def streamer_rules(self):
+    def streamer_rules(self) -> list[str]:
         """
         A list of strings of C++ code that help schema evolution of
         ``TStreamerInfo`` by providing rules to evaluate when new objects are
@@ -976,9 +1095,11 @@ in file {self._file_path}"""
         """
         if self._streamer_rules is None:
             self.streamers  # noqa: B018 (this is not a useless expression; it runs code)
-        return self._streamer_rules
+        return cast("list[str]", self._streamer_rules)
 
-    def streamers_named(self, classname):
+    def streamers_named(
+        self, classname: str
+    ) -> list[uproot.streamers.Model_TStreamerInfo]:
         """
         Returns a list of :doc:`uproot.streamers.Model_TStreamerInfo` objects
         that match C++ (decoded) ``classname``.
@@ -997,7 +1118,9 @@ in file {self._file_path}"""
         else:
             return list(streamer_versions.values())
 
-    def streamer_named(self, classname, version="max"):
+    def streamer_named(
+        self, classname: str, version: int | str = "max"
+    ) -> uproot.streamers.Model_TStreamerInfo | None:
         """
         Returns a single :doc:`uproot.streamers.Model_TStreamerInfo` object
         that matches C++ (decoded) ``classname`` and ``version``.
@@ -1017,9 +1140,11 @@ in file {self._file_path}"""
         elif version == "max":
             return streamer_versions[max(streamer_versions)]
         else:
-            return streamer_versions.get(version)
+            return streamer_versions.get(cast(Any, version))
 
-    def streamer_dependencies(self, classname, version="max"):
+    def streamer_dependencies(
+        self, classname: str, version: int | str = "max"
+    ) -> list[tuple[str, int]]:
         """
         Returns a list of :doc:`uproot.streamers.Model_TStreamerInfo` objects
         that depend on the one that matches C++ (decoded) ``classname`` and
@@ -1030,12 +1155,13 @@ in file {self._file_path}"""
         """
         classname = uproot.model.classname_regularize(classname)
 
+        out: list[tuple[str, int]]
         if version == "all":
             streamers = self.streamers_named(classname)
             streamers.sort(key=lambda x: -x.class_version)
             out = []
             for streamer in streamers:
-                batch = []
+                batch: list[tuple[str, int]] = []
                 streamer._dependencies(self.streamers, batch)
                 for x in batch[::-1]:
                     if x not in out:
@@ -1048,14 +1174,14 @@ in file {self._file_path}"""
             return out
 
         else:
-            streamer = self.streamer_named(classname, version=version)
+            single_streamer = self.streamer_named(classname, version=version)
             out = []
-            if streamer is not None:
-                streamer._dependencies(self.streamers, out)
+            if single_streamer is not None:
+                single_streamer._dependencies(self.streamers, out)
             return out[::-1]
 
     @property
-    def custom_classes(self):
+    def custom_classes(self) -> MutableMapping[str, Any] | None:
         """
         Either a dict of class objects specific to this file or None if it uses
         the common ``uproot.classes`` pool.
@@ -1063,14 +1189,14 @@ in file {self._file_path}"""
         return self._custom_classes
 
     @custom_classes.setter
-    def custom_classes(self, value):
+    def custom_classes(self, value: MutableMapping[str, Any] | None) -> None:
         if value is None or isinstance(value, MutableMapping):
             self._custom_classes = value
         else:
             raise TypeError("custom_classes must be None or a MutableMapping")
 
     @property
-    def decompression_executor(self):
+    def decompression_executor(self) -> ExecutorProtocol:
         """
         An object satisfying the Executor interface; ``submit(task, *args, **kwargs)``
         returns a Future, which blocks and returns ``task(*args, **kwargs)`` when
@@ -1083,15 +1209,15 @@ in file {self._file_path}"""
         return self._decompression_executor
 
     @decompression_executor.setter
-    def decompression_executor(self, value):
-        if value is None:
-            value = uproot.source.futures.TrivialExecutor()
-        if not hasattr(value, "submit"):
+    def decompression_executor(self, value: ExecutorProtocol | None) -> None:
+        executor: ExecutorProtocol
+        executor = uproot.source.futures.TrivialExecutor() if value is None else value
+        if not hasattr(executor, "submit"):
             raise TypeError("decompression_executor must have a 'submit' method")
-        self._decompression_executor = value
+        self._decompression_executor = executor
 
     @property
-    def interpretation_executor(self):
+    def interpretation_executor(self) -> ExecutorProtocol:
         """
         An object satisfying the Executor interface; ``submit(task, *args, **kwargs)``
         returns a Future, which blocks and returns ``task(*args, **kwargs)`` when
@@ -1104,14 +1230,14 @@ in file {self._file_path}"""
         return self._interpretation_executor
 
     @interpretation_executor.setter
-    def interpretation_executor(self, value):
-        if value is None:
-            value = uproot.source.futures.TrivialExecutor()
-        if not hasattr(value, "submit"):
+    def interpretation_executor(self, value: ExecutorProtocol | None) -> None:
+        executor: ExecutorProtocol
+        executor = uproot.source.futures.TrivialExecutor() if value is None else value
+        if not hasattr(executor, "submit"):
             raise TypeError("interpretation_executor must have a 'submit' method")
-        self._interpretation_executor = value
+        self._interpretation_executor = executor
 
-    def remove_class_definition(self, classname):
+    def remove_class_definition(self, classname: str) -> None:
         """
         Removes all versions of a class, specified by C++ (decoded)
         ``classname``, from the :ref:`uproot.reading.ReadOnlyFile.custom_classes`.
@@ -1132,7 +1258,9 @@ in file {self._file_path}"""
         if classname in self._custom_classes:
             del self._custom_classes[classname]
 
-    def class_named(self, classname, version=None):
+    def class_named(
+        self, classname: str, version: int | str | None = None
+    ) -> type[Any]:
         """
         Returns or creates a class with a given C++ (decoded) ``classname``
         and possible ``version``.
@@ -1151,7 +1279,8 @@ in file {self._file_path}"""
         """
         classname = uproot.model.classname_regularize(classname)
         classes = uproot.model.maybe_custom_classes(classname, self._custom_classes)
-        cls = classes.get(classname)
+        cls: type[Any] | None = classes.get(classname)
+        streamers: list[uproot.streamers.Model_TStreamerInfo] = []
 
         if cls is None:
             streamers = self.streamers_named(classname)
@@ -1181,26 +1310,29 @@ in file {self._file_path}"""
                 classes[classname] = cls
 
         if version is not None and issubclass(cls, uproot.model.DispatchByVersion):
+            version_int: int
             if not uproot._util.isint(version):
                 streamer = self.streamer_named(classname, version)
                 if streamer is not None:
-                    version = streamer.class_version
+                    version_int = streamer.class_version
                 elif version == "max" and len(cls.known_versions) != 0:
-                    version = max(cls.known_versions)
+                    version_int = max(cls.known_versions)
                 elif version == "min" and len(cls.known_versions) != 0:
-                    version = min(cls.known_versions)
+                    version_int = min(cls.known_versions)
                 else:
-                    return uproot.model.unknown_class(classname, version)
+                    return uproot.model.unknown_class(classname, cast(Any, version))
+            else:
+                version_int = cast(int, version)
 
-            versioned_cls = cls.class_of_version(version)
+            versioned_cls = cls.class_of_version(version_int)
             if versioned_cls is None:
-                cls = cls.new_class(self, version)
+                cls = cls.new_class(self, version_int)
             else:
                 cls = versioned_cls
 
         return cls
 
-    def chunk(self, start, stop):
+    def chunk(self, start: int, stop: int) -> uproot.source.chunk.Chunk:
         """
         Returns a :doc:`uproot.source.chunk.Chunk` from the
         :doc:`uproot.source.chunk.Source` that is guaranteed to include bytes
@@ -1219,7 +1351,7 @@ in file {self._file_path}"""
             return self._source.chunk(start, stop)
 
     @property
-    def begin_chunk(self):
+    def begin_chunk(self) -> uproot.source.chunk.Chunk:
         """
         A special :doc:`uproot.source.chunk.Chunk` corresponding to the
         beginning of the file, from seek point ``0`` up to
@@ -1227,7 +1359,7 @@ in file {self._file_path}"""
         """
         return self._begin_chunk
 
-    def hook_before_create_source(self, **kwargs):
+    def hook_before_create_source(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyFile` constructor before the
         :doc:`uproot.source.chunk.Source` is created.
@@ -1236,7 +1368,7 @@ in file {self._file_path}"""
         constructor.
         """
 
-    def hook_before_get_chunks(self, **kwargs):
+    def hook_before_get_chunks(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyFile` constructor after the
         :doc:`uproot.source.chunk.Source` is created but before attempting to
@@ -1244,14 +1376,14 @@ in file {self._file_path}"""
         :ref:`uproot.reading.ReadOnlyFile.begin_chunk`.
         """
 
-    def hook_before_interpret(self, **kwargs):
+    def hook_before_interpret(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyFile` constructor after
         loading the :ref:`uproot.reading.ReadOnlyFile.begin_chunk` and before
         interpreting its ``TFile`` header.
         """
 
-    def hook_after_interpret(self, **kwargs):
+    def hook_after_interpret(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyFile` constructor after
         interpreting the ``TFile`` header and before raising an error if
@@ -1261,7 +1393,7 @@ in file {self._file_path}"""
         constructor.
         """
 
-    def hook_before_read_streamer_key(self, **kwargs):
+    def hook_before_read_streamer_key(self, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.reading.ReadOnlyFile.streamers` before reading
         the ``TKey`` associated with the ``TStreamerInfo``.
@@ -1270,21 +1402,21 @@ in file {self._file_path}"""
         :ref:`uproot.reading.ReadOnlyFile.streamers`.
         """
 
-    def hook_before_read_decompress_streamers(self, **kwargs):
+    def hook_before_read_decompress_streamers(self, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.reading.ReadOnlyFile.streamers` after reading
         the ``TKey`` associated with the ``TStreamerInfo`` and before reading
         and decompressing the ``TStreamerInfo`` data.
         """
 
-    def hook_before_interpret_streamers(self, **kwargs):
+    def hook_before_interpret_streamers(self, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.reading.ReadOnlyFile.streamers` after reading
         and decompressing the ``TStreamerInfo`` data, but before interpreting
         it.
         """
 
-    def hook_after_interpret_streamers(self, **kwargs):
+    def hook_after_interpret_streamers(self, **kwargs: Any) -> None:
         """
         Called in :ref:`uproot.reading.ReadOnlyFile.streamers` after
         interpreting the ``TStreamerInfo`` data.
@@ -1299,7 +1431,7 @@ _directory_format_big = struct.Struct(">hIIiiqqq")
 _directory_format_num_keys = struct.Struct(">i")
 
 
-class ReadOnlyDirectory(Mapping):
+class ReadOnlyDirectory(Mapping[str, Any]):
     """
     Args:
         path (tuple of str): Object path of the ``TDirectory`` as a tuple of
@@ -1371,7 +1503,31 @@ class ReadOnlyDirectory(Mapping):
     for a specification of ``TDirectory`` header fields (in an image).
     """
 
-    def __init__(self, path, cursor, context, file, parent):
+    _path: tuple[str, ...]
+    _cursor: uproot.source.cursor.Cursor
+    _file: ReadOnlyFile
+    _parent: Any
+    _fVersion: int
+    _fDatimeC: int
+    _fDatimeM: int
+    _fNbytesKeys: int
+    _fNbytesName: int
+    _fSeekDir: int
+    _fSeekParent: int
+    _fSeekKeys: int
+    _header_key: Any
+    _keys: list[_StringReadOnlyKey]
+    _keys_lookup: dict[str, list[int]]
+    _len: int | None
+
+    def __init__(
+        self,
+        path: tuple[str, ...],
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: ReadOnlyFile,
+        parent: Any,
+    ) -> None:
         self._path = path
         self._cursor = cursor.copy()
         self._file = file
@@ -1458,8 +1614,11 @@ class ReadOnlyDirectory(Mapping):
             self._keys = []
             self._keys_lookup = {}
             for _ in range(num_keys):
-                key = ReadOnlyKey(
-                    keys_chunk, keys_cursor, {}, file, self, read_strings=True
+                key = cast(
+                    "_StringReadOnlyKey",
+                    ReadOnlyKey(
+                        keys_chunk, keys_cursor, {}, file, self, read_strings=True
+                    ),
                 )
                 name = key.fName
                 if name not in self._keys_lookup:
@@ -1477,13 +1636,13 @@ class ReadOnlyDirectory(Mapping):
                 num_keys=num_keys,
             )
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<ReadOnlyDirectory {} at 0x{:012x}>".format(
             repr("/" + "/".join(self._path)), id(self)
         )
 
     @property
-    def path(self):
+    def path(self) -> tuple[str, ...]:
         """
         Object path of the ``TDirectory`` as a tuple of nested ``TDirectory``
         names. The root directory is an empty tuple, ``()``.
@@ -1494,7 +1653,7 @@ class ReadOnlyDirectory(Mapping):
         return self._path
 
     @property
-    def object_path(self):
+    def object_path(self) -> str:
         """
         Object path of the ``TDirectory`` as a single string, beginning and
         ending with ``/``. The root directory is a single slash, ``"/"``.
@@ -1505,7 +1664,7 @@ class ReadOnlyDirectory(Mapping):
         return "/".join(("", *self._path, "")).replace("//", "/")
 
     @property
-    def file_path(self):
+    def file_path(self) -> PathLike | ReadableBinaryProtocol | IO[Any] | None:
         """
         The original path to the file (converted to ``str`` if it was originally
         a ``pathlib.Path``).
@@ -1513,7 +1672,7 @@ class ReadOnlyDirectory(Mapping):
         return self._file.file_path
 
     @property
-    def file(self):
+    def file(self) -> ReadOnlyFile:
         """
         The :doc:`uproot.reading.ReadOnlyFile` in which this ``TDirectory``
         resides.
@@ -1527,7 +1686,7 @@ class ReadOnlyDirectory(Mapping):
         """
         return self._file
 
-    def close(self):
+    def close(self) -> None:
         """
         Close the :doc:`uproot.reading.ReadOnlyFile` in which this ``TDirectory``
         resides.
@@ -1535,22 +1694,27 @@ class ReadOnlyDirectory(Mapping):
         self._file.close()
 
     @property
-    def closed(self):
+    def closed(self) -> bool:
         """
         True if the :ref:`uproot.reading.ReadOnlyDirectory.file` is closed;
         False otherwise.
         """
         return self._file.closed
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         self._file.source.__enter__()
         return self
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         self._file.source.__exit__(exception_type, exception_value, traceback)
 
     @property
-    def created_on(self):
+    def created_on(self) -> datetime.datetime:
         """
         Creation date/time as a Python datetime.
 
@@ -1560,7 +1724,7 @@ class ReadOnlyDirectory(Mapping):
         return uproot._util.code_to_datetime(self._fDatimeC)
 
     @property
-    def modified_on(self):
+    def modified_on(self) -> datetime.datetime:
         """
         Modification date/time as a Python datetime.
 
@@ -1570,7 +1734,7 @@ class ReadOnlyDirectory(Mapping):
         return uproot._util.code_to_datetime(self._fDatimeM)
 
     @property
-    def cursor(self):
+    def cursor(self) -> uproot.source.cursor.Cursor:
         """
         A :doc:`uproot.source.cursor.Cursor` pointing to the seek point in the
         file where this ``TDirectory`` is defined (at the start of the
@@ -1579,7 +1743,7 @@ class ReadOnlyDirectory(Mapping):
         return self._cursor
 
     @property
-    def parent(self):
+    def parent(self) -> Any:
         """
         The object that was deserialized before this one in recursive descent,
         usually the containing object (or the container's container).
@@ -1587,7 +1751,7 @@ class ReadOnlyDirectory(Mapping):
         return self._parent
 
     @property
-    def is_64bit(self):
+    def is_64bit(self) -> bool:
         """
         True if the ``TDirectory`` is 64-bit ready; False otherwise.
 
@@ -1601,21 +1765,21 @@ class ReadOnlyDirectory(Mapping):
         return self._fVersion > 1000
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         """
         String that uniquely specifies this ``TDirectory`` path, to use as part
         of object and array cache keys.
         """
         return self.file.hex_uuid + ":" + self.object_path
 
-    def keys(
+    def keys(  # type: ignore[override]
         self,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: FilterLike = no_filter,
+        filter_classname: FilterLike = no_filter,
+    ) -> list[str]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1641,13 +1805,13 @@ class ReadOnlyDirectory(Mapping):
             )
         )
 
-    def values(
+    def values(  # type: ignore[override]
         self,
         *,
-        recursive=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        filter_name: FilterLike = no_filter,
+        filter_classname: FilterLike = no_filter,
+    ) -> list[Any]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1672,14 +1836,14 @@ class ReadOnlyDirectory(Mapping):
             )
         )
 
-    def items(
+    def items(  # type: ignore[override]
         self,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: FilterLike = no_filter,
+        filter_classname: FilterLike = no_filter,
+    ) -> list[tuple[str, Any]]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1709,11 +1873,11 @@ class ReadOnlyDirectory(Mapping):
     def classnames(
         self,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: FilterLike = no_filter,
+        filter_classname: FilterLike = no_filter,
+    ) -> dict[str, str]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1742,11 +1906,11 @@ class ReadOnlyDirectory(Mapping):
     def iterkeys(
         self,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: FilterLike = no_filter,
+        filter_classname: FilterLike = no_filter,
+    ) -> Iterator[str]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1771,15 +1935,48 @@ class ReadOnlyDirectory(Mapping):
             filter_classname=filter_classname,
         )
 
+    @overload
     def _iter(
         self,
-        what,
+        what: Literal["keys"],
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: FilterLike = no_filter,
+        filter_classname: FilterLike = no_filter,
+    ) -> Iterator[str]: ...
+
+    @overload
+    def _iter(
+        self,
+        what: Literal["items"],
+        *,
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: FilterLike = no_filter,
+        filter_classname: FilterLike = no_filter,
+    ) -> Iterator[tuple[str, Any]]: ...
+
+    @overload
+    def _iter(
+        self,
+        what: Literal["classnames"],
+        *,
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: FilterLike = no_filter,
+        filter_classname: FilterLike = no_filter,
+    ) -> Iterator[tuple[str, str]]: ...
+
+    def _iter(
+        self,
+        what: Literal["keys", "items", "classnames"],
+        *,
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: FilterLike = no_filter,
+        filter_classname: FilterLike = no_filter,
+    ) -> Iterator[Any]:
         """
         Private generator shared by :ref:`uproot.reading.ReadOnlyDirectory.iterkeys`,
         :ref:`uproot.reading.ReadOnlyDirectory.iteritems`, and
@@ -1794,12 +1991,12 @@ class ReadOnlyDirectory(Mapping):
         if not cycle:
             # without cycle numbers, a name stands for its highest cycle, as in
             # self[name], so the cycles of each name are visited from the highest
-            order = {}
+            order: dict[str, int] = {}
             for key in keys:
                 order.setdefault(key.fName, len(order))
             keys = sorted(keys, key=lambda key: (order[key.fName], -key.fCycle))
 
-        seen = set()
+        seen: set[str] = set()
         for key in keys:
             if (filter_name is no_filter or filter_name(key.fName)) and (
                 filter_classname is no_filter or filter_classname(key.fClassName)
@@ -1839,10 +2036,10 @@ class ReadOnlyDirectory(Mapping):
     def itervalues(
         self,
         *,
-        recursive=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        filter_name: FilterLike = no_filter,
+        filter_classname: FilterLike = no_filter,
+    ) -> Iterator[Any]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1870,11 +2067,11 @@ class ReadOnlyDirectory(Mapping):
     def iteritems(
         self,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: FilterLike = no_filter,
+        filter_classname: FilterLike = no_filter,
+    ) -> Iterator[tuple[str, Any]]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1903,11 +2100,11 @@ class ReadOnlyDirectory(Mapping):
     def iterclassnames(
         self,
         *,
-        recursive=True,
-        cycle=True,
-        filter_name=no_filter,
-        filter_classname=no_filter,
-    ):
+        recursive: bool = True,
+        cycle: bool = True,
+        filter_name: FilterLike = no_filter,
+        filter_classname: FilterLike = no_filter,
+    ) -> Iterator[tuple[str, str]]:
         """
         Args:
             recursive (bool): If True, descend into any nested subdirectories.
@@ -1932,13 +2129,13 @@ class ReadOnlyDirectory(Mapping):
             filter_classname=filter_classname,
         )
 
-    def _ipython_key_completions_(self):
+    def _ipython_key_completions_(self) -> Iterator[str]:
         """
         Supports key-completion in an IPython or Jupyter kernel.
         """
         return self.iterkeys()
 
-    def __len__(self):
+    def __len__(self) -> int:
         if self._len is None:
             self._len = len(self._keys) + sum(
                 len(x.get())
@@ -1947,20 +2144,21 @@ class ReadOnlyDirectory(Mapping):
             )
         return self._len
 
-    def __contains__(self, where):
+    def __contains__(self, where: object) -> bool:
         try:
-            self.key(where)
+            self.key(cast(Any, where))
         except KeyError:
             return False
         else:
             return True
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         return self.iterkeys()
 
-    def descent_into_path(self, where):
+    def descent_into_path(self, where: str) -> tuple[Any, str]:
         items = re.split("[:/]", where)
-        step = last = self
+        step: Any = self
+        last: Any = self
         for item in items[:-1]:
             if item != "":
                 if isinstance(step, ReadOnlyDirectory):
@@ -1975,7 +2173,7 @@ class ReadOnlyDirectory(Mapping):
                     )
         return step, items[-1]
 
-    def title_of(self, where, recursive=True):
+    def title_of(self, where: str, recursive: bool = True) -> str:
         """
         Returns the title of the object selected by ``where``.
 
@@ -1990,11 +2188,17 @@ class ReadOnlyDirectory(Mapping):
         """
         if (recursive and "/" in where) or ":" in where:
             step, last_item = self.descent_into_path(where)
-            return step[last_item].title
+            return cast(str, step[last_item].title)
         else:
-            return self.key(where).title()
+            return cast(str, self.key(where).title())
 
-    def classname_of(self, where, encoded=False, version=None, recursive=True):
+    def classname_of(
+        self,
+        where: str,
+        encoded: bool = False,
+        version: int | str | None = None,
+        recursive: bool = True,
+    ) -> str:
         """
         Returns the classname of the object selected by ``where``. If
         ``encoded`` with a possible ``version``, return a Python classname;
@@ -2012,11 +2216,15 @@ class ReadOnlyDirectory(Mapping):
 
         if (recursive and "/" in where) or ":" in where:
             step, last_item = self.descent_into_path(where)
-            return step[last_item].classname
+            return cast(str, step[last_item].classname)
         else:
-            return self.key(where).classname(encoded=encoded, version=version)
+            return cast(
+                str, self.key(where).classname(encoded=encoded, version=version)
+            )
 
-    def class_of(self, where, version=None, recursive=True):
+    def class_of(
+        self, where: str, version: int | str | None = None, recursive: bool = True
+    ) -> type[Any]:
         """
         Returns a class object for the ROOT object selected by ``where``. If
         ``version`` is specified, get a :doc:`uproot.model.VersionedModel`;
@@ -2038,9 +2246,11 @@ class ReadOnlyDirectory(Mapping):
             )
         else:
             key = self.key(where)
-            return self._file.class_named(key.fClassName, version=version)
+            return self._file.class_named(cast(str, key.fClassName), version=version)
 
-    def streamer_of(self, where, version="max", recursive=True):
+    def streamer_of(
+        self, where: str, version: int | str = "max", recursive: bool = True
+    ) -> uproot.streamers.Model_TStreamerInfo | None:
         """
         Returns a ``TStreamerInfo`` (:doc:`uproot.streamers.Model_TStreamerInfo`)
         for the object selected by ``where`` and ``version``.
@@ -2060,9 +2270,9 @@ class ReadOnlyDirectory(Mapping):
             )
         else:
             key = self.key(where)
-            return self._file.streamer_named(key.fClassName, version=version)
+            return self._file.streamer_named(cast(str, key.fClassName), version=version)
 
-    def key(self, where):
+    def key(self, where: str | bytes) -> ReadOnlyKey:
         """
         Returns a ``TKey`` (:doc:`uproot.reading.ReadOnlyKey`) for the object
         selected by ``where``.
@@ -2076,21 +2286,22 @@ class ReadOnlyDirectory(Mapping):
 
         Note that this does not read any data from the file.
         """
-        where = uproot._util.ensure_str(where)
+        where_str = uproot._util.ensure_str(where)
 
-        if "/" in where:
-            step, last_item = self.descent_into_path(where)
-            return step.key(last_item)
+        if "/" in where_str:
+            step, last_item = self.descent_into_path(where_str)
+            return cast(ReadOnlyKey, step.key(last_item))
 
-        if ";" in where:
-            at = where.rindex(";")
-            item, cycle = where[:at], where[at + 1 :]
+        cycle: int | None
+        if ";" in where_str:
+            at = where_str.rindex(";")
+            item, cycle_str = where_str[:at], where_str[at + 1 :]
             try:
-                cycle = int(cycle)
+                cycle = int(cycle_str)
             except ValueError:
-                item, cycle = where, None
+                item, cycle = where_str, None
         else:
-            item, cycle = where, None
+            item, cycle = where_str, None
 
         last = None
         for index in self._keys_lookup.get(item, []):
@@ -2100,7 +2311,9 @@ class ReadOnlyDirectory(Mapping):
             elif cycle is None and last is None:
                 last = key
             # Follow ROOT's behaviour in comparing negative fCycle values
-            elif cycle is None and abs(last.fCycle) < abs(key.fCycle):
+            elif cycle is None and abs(cast(ReadOnlyKey, last).fCycle) < abs(
+                key.fCycle
+            ):
                 last = key
 
         if last is not None:
@@ -2114,10 +2327,11 @@ class ReadOnlyDirectory(Mapping):
                 item, cycle=cycle, keys=self.keys(), file_path=self._file.file_path
             )
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: str) -> Any:
         if "/" in where or ":" in where:
             items = where.split("/")
-            step = last = self
+            step: Any = self
+            last: Any = self
 
             for i, item in enumerate(items):
                 if item != "":
@@ -2173,14 +2387,14 @@ class ReadOnlyDirectory(Mapping):
             return self.key(where).get()
 
     @property
-    def fVersion(self):
+    def fVersion(self) -> int:
         """
         Raw integer version of the ``TDirectory`` class.
         """
         return self._fVersion
 
     @property
-    def fDatimeC(self):
+    def fDatimeC(self) -> int:
         """
         Raw integer creation date/time.
 
@@ -2190,7 +2404,7 @@ class ReadOnlyDirectory(Mapping):
         return self._fDatimeC
 
     @property
-    def fDatimeM(self):
+    def fDatimeM(self) -> int:
         """
         Raw integer date/time of last modification.
 
@@ -2200,7 +2414,7 @@ class ReadOnlyDirectory(Mapping):
         return self._fDatimeM
 
     @property
-    def fNbytesKeys(self):
+    def fNbytesKeys(self) -> int:
         """
         Number of bytes in the collection of ``TKeys`` (header key, number of
         directory keys, and directory keys).
@@ -2208,35 +2422,35 @@ class ReadOnlyDirectory(Mapping):
         return self._fNbytesKeys
 
     @property
-    def fNbytesName(self):
+    def fNbytesName(self) -> int:
         """
         Number of bytes in the header up to its title.
         """
         return self._fNbytesName
 
     @property
-    def fSeekDir(self):
+    def fSeekDir(self) -> int:
         """
         File seek position (int) of the ``TDirectory``.
         """
         return self._fSeekDir
 
     @property
-    def fSeekParent(self):
+    def fSeekParent(self) -> int:
         """
         File seek position (int) of the parent object (``TDirectory`` or ``TFile``).
         """
         return self._fSeekParent
 
     @property
-    def fSeekKeys(self):
+    def fSeekKeys(self) -> int:
         """
         File seek position (int) to the collection of ``TKeys`` (header key,
         number of directory keys, and directory keys).
         """
         return self._fSeekKeys
 
-    def hook_before_read(self, **kwargs):
+    def hook_before_read(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyDirectory` constructor before
         reading the ``TDirectory`` header fields.
@@ -2245,33 +2459,33 @@ class ReadOnlyDirectory(Mapping):
         :doc:`uproot.reading.ReadOnlyDirectory` constructor.
         """
 
-    def hook_before_interpret(self, **kwargs):
+    def hook_before_interpret(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyDirectory` constructor after
         reading the ``TDirectory`` header fields and before interpreting them.
         """
 
-    def hook_before_read_keys(self, **kwargs):
+    def hook_before_read_keys(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyDirectory` constructor after
         interpreting the ``TDirectory`` header fields and before reading the
         chunk of ``TKeys``.
         """
 
-    def hook_before_header_key(self, **kwargs):
+    def hook_before_header_key(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyDirectory` constructor after
         reading the chunk of ``TKeys`` and before interpreting the header ``TKey``.
         """
 
-    def hook_before_keys(self, **kwargs):
+    def hook_before_keys(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyDirectory` constructor after
         interpreting the header ``TKey`` and number of keys, and before
         interpeting the object ``TKeys``.
         """
 
-    def hook_after_keys(self, **kwargs):
+    def hook_after_keys(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyDirectory` constructor after
         interpeting the object ``TKeys``.
@@ -2307,7 +2521,30 @@ class ReadOnlyKey:
     for a specification of ``TKey`` header fields.
     """
 
-    def __init__(self, chunk, cursor, context, file, parent, read_strings=False):
+    _cursor: uproot.source.cursor.Cursor
+    _file: ReadOnlyFile
+    _parent: Any
+    _fNbytes: int
+    _fVersion: int
+    _fObjlen: int
+    _fDatime: int
+    _fKeylen: int
+    _fCycle: int
+    _fSeekKey: int
+    _fSeekPdir: int
+    _fClassName: str | None
+    _fName: str | None
+    _fTitle: str | None
+
+    def __init__(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: ReadOnlyFile,
+        parent: Any,
+        read_strings: bool = False,
+    ) -> None:
         self._cursor = cursor.copy()
         self._file = file
         self._parent = parent
@@ -2375,7 +2612,7 @@ class ReadOnlyKey:
             read_strings=read_strings,
         )
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if self._fName is None or self._fClassName is None:
             nameclass = ""
         else:
@@ -2383,7 +2620,7 @@ class ReadOnlyKey:
         return f"<ReadOnlyKey{nameclass} (seek pos {self.data_cursor.index}) at 0x{id(self):012x}>"
 
     @property
-    def cursor(self):
+    def cursor(self) -> uproot.source.cursor.Cursor:
         """
         A :doc:`uproot.source.cursor.Cursor` pointing to the seek point in the
         file where this ``TKey`` starts (before its header fields).
@@ -2391,7 +2628,7 @@ class ReadOnlyKey:
         return self._cursor
 
     @property
-    def data_cursor(self):
+    def data_cursor(self) -> uproot.source.cursor.Cursor:
         """
         A :doc:`uproot.source.cursor.Cursor` pointing to the seek point in the
         file where the data begins (the object to be read, after its copy of the
@@ -2400,21 +2637,21 @@ class ReadOnlyKey:
         return uproot.source.cursor.Cursor(self._fSeekKey + self._fKeylen)
 
     @property
-    def file(self):
+    def file(self) -> ReadOnlyFile:
         """
         The :doc:`uproot.reading.ReadOnlyFile` in which this ``TKey`` resides.
         """
         return self._file
 
     @property
-    def parent(self):
+    def parent(self) -> Any:
         """
         The object that was deserialized before this one in recursive descent,
         usually the containing object (or the container's container).
         """
         return self._parent
 
-    def name(self, cycle=False):
+    def name(self, cycle: bool = False) -> str | None:
         """
         The name of the object pointed to by this ``TKey``, with semicolon (``;``)
         and cycle number if ``cycle`` is True.
@@ -2424,13 +2661,15 @@ class ReadOnlyKey:
         else:
             return self.fName
 
-    def title(self):
+    def title(self) -> str | None:
         """
         The title of the object pointed to by this ``TKey``.
         """
         return self.fTitle
 
-    def classname(self, encoded=False, version=None):
+    def classname(
+        self, encoded: bool = False, version: int | str | None = None
+    ) -> str | None:
         """
         The classname of the object pointed to by this ``TKey``.
 
@@ -2440,12 +2679,14 @@ class ReadOnlyKey:
         If ``encoded`` is False, the classname is a C++ (decoded) classname.
         """
         if encoded:
-            return uproot.model.classname_encode(self.fClassName, version=version)
+            return uproot.model.classname_encode(
+                cast(str, self.fClassName), version=version
+            )
         else:
             return self.fClassName
 
     @property
-    def object_path(self):
+    def object_path(self) -> str:
         """
         Object path of the object pointed to by this ``TKey``.
 
@@ -2458,7 +2699,7 @@ class ReadOnlyKey:
             return f"(seek pos {self.data_cursor.index})/{self.name(False)}"
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         """
         String that uniquely specifies this ``TKey``, to use as part
         of object and array cache keys.
@@ -2466,7 +2707,7 @@ class ReadOnlyKey:
         return f"{self._file.hex_uuid}:{self._fSeekKey}"
 
     @property
-    def is_64bit(self):
+    def is_64bit(self) -> bool:
         """
         True if the ``TKey`` is 64-bit ready; False otherwise.
 
@@ -2477,7 +2718,7 @@ class ReadOnlyKey:
         return self._fVersion > 1000
 
     @property
-    def is_compressed(self):
+    def is_compressed(self) -> bool:
         """
         True if the object is compressed; False otherwise.
 
@@ -2487,7 +2728,7 @@ class ReadOnlyKey:
         return self.data_compressed_bytes != self.data_uncompressed_bytes
 
     @property
-    def data_uncompressed_bytes(self):
+    def data_uncompressed_bytes(self) -> int:
         """
         Number of bytes in the uncompressed object (excluding any keys)
 
@@ -2496,7 +2737,7 @@ class ReadOnlyKey:
         return self._fObjlen
 
     @property
-    def data_compressed_bytes(self):
+    def data_compressed_bytes(self) -> int:
         """
         Number of bytes in the compressed object (excluding any keys)
 
@@ -2506,7 +2747,7 @@ class ReadOnlyKey:
         return self._fNbytes - self._fKeylen
 
     @property
-    def created_on(self):
+    def created_on(self) -> datetime.datetime:
         """
         Creation date/time as a Python datetime.
 
@@ -2515,7 +2756,7 @@ class ReadOnlyKey:
         """
         return uproot._util.code_to_datetime(self._fDatime)
 
-    def get(self):
+    def get(self) -> Any:
         """
         Returns the object pointed to by this ``TKey``, decompressing it if
         necessary.
@@ -2539,6 +2780,8 @@ class ReadOnlyKey:
                 else:
                     return out
 
+        selffile: CommonFileMethods
+        parent: ReadOnlyKey | None
         if self._fClassName in must_be_attached:
             selffile = self._file
             parent = self
@@ -2546,12 +2789,13 @@ class ReadOnlyKey:
             selffile = self._file.detached
             parent = None
 
-        if isinstance(self._parent, ReadOnlyDirectory) and self._fClassName in (
+        f_classname = cast(str, self._fClassName)
+        if isinstance(self._parent, ReadOnlyDirectory) and f_classname in (
             "TDirectory",
             "TDirectoryFile",
         ):
             out = ReadOnlyDirectory(
-                (*self._parent.path, self.fName),
+                (*self._parent.path, cast(str, self.fName)),
                 self.data_cursor,
                 {},
                 self._file,
@@ -2561,18 +2805,18 @@ class ReadOnlyKey:
         else:
             chunk, cursor = self.get_uncompressed_chunk_cursor()
             start_cursor = cursor.copy()
-            context = {"breadcrumbs": (), "TKey": self}
+            context: dict[str, Any] = {"breadcrumbs": (), "TKey": self}
 
-            if _string_classname.match(self._fClassName):
+            if _string_classname.match(f_classname):
                 return cursor.string(chunk, context)
 
-            cls = self._file.class_named(self._fClassName)
+            cls = self._file.class_named(f_classname)
 
             try:
                 out = cls.read(chunk, cursor, context, self._file, selffile, parent)
 
             except uproot.deserialization.DeserializationError:
-                breadcrumbs = context.get("breadcrumbs")
+                breadcrumbs: tuple[Any, ...] | None = context.get("breadcrumbs")
 
                 if breadcrumbs is None or all(
                     breadcrumb_cls.classname in uproot.model.bootstrap_classnames
@@ -2592,12 +2836,12 @@ class ReadOnlyKey:
                         self._file.remove_class_definition(breadcrumb_cls.classname)
 
                 cursor = start_cursor
-                cls = self._file.class_named(self._fClassName)
+                cls = self._file.class_named(f_classname)
                 context = {"breadcrumbs": (), "TKey": self}
 
                 out = cls.read(chunk, cursor, context, self._file, selffile, parent)
 
-        if self._fClassName not in must_be_attached:
+        if f_classname not in must_be_attached:
             out._file = self._file.detached
             out._parent = None
 
@@ -2605,7 +2849,9 @@ class ReadOnlyKey:
             self._file.object_cache[self.cache_key] = out
         return out
 
-    def get_uncompressed_chunk_cursor(self):
+    def get_uncompressed_chunk_cursor(
+        self,
+    ) -> tuple[uproot.source.chunk.Chunk, uproot.source.cursor.Cursor]:
         """
         Returns an uncompressed :doc:`uproot.source.chunk.Chunk` and
         :doc:`uproot.source.cursor.Cursor` for the object pointed to by this
@@ -2644,21 +2890,21 @@ class ReadOnlyKey:
         return uncompressed_chunk, cursor
 
     @property
-    def fNbytes(self):
+    def fNbytes(self) -> int:
         """
         The total number of bytes in the compressed object and ``TKey``.
         """
         return self._fNbytes
 
     @property
-    def fVersion(self):
+    def fVersion(self) -> int:
         """
         Raw integer version of the ``TKey`` class.
         """
         return self._fVersion
 
     @property
-    def fObjlen(self):
+    def fObjlen(self) -> int:
         """
         The number of bytes in the uncompressed object, not including its
         ``TKey``.
@@ -2666,7 +2912,7 @@ class ReadOnlyKey:
         return self._fObjlen
 
     @property
-    def fDatime(self):
+    def fDatime(self) -> int:
         """
         Raw integer date/time when the object was written.
 
@@ -2676,14 +2922,14 @@ class ReadOnlyKey:
         return self._fDatime
 
     @property
-    def fKeylen(self):
+    def fKeylen(self) -> int:
         """
         The number of bytes in the ``TKey``, not including the object.
         """
         return self._fKeylen
 
     @property
-    def fCycle(self):
+    def fCycle(self) -> int:
         """
         The cycle number of the object, which disambiguates different versions
         of an object with the same name.
@@ -2691,7 +2937,7 @@ class ReadOnlyKey:
         return self._fCycle
 
     @property
-    def fSeekKey(self):
+    def fSeekKey(self) -> int:
         """
         File seek position (int) pointing to a second copy of this ``TKey``, just
         before the object itself.
@@ -2699,7 +2945,7 @@ class ReadOnlyKey:
         return self._fSeekKey
 
     @property
-    def fSeekPdir(self):
+    def fSeekPdir(self) -> int:
         """
         File seek position (int) to the ``TDirectory`` in which this object
         resides.
@@ -2707,7 +2953,7 @@ class ReadOnlyKey:
         return self._fSeekPdir
 
     @property
-    def fClassName(self):
+    def fClassName(self) -> str | None:
         """
         The C++ (decoded) classname of the object or None if the
         :doc:`uproot.reading.ReadOnlyKey` was constructed with
@@ -2716,7 +2962,7 @@ class ReadOnlyKey:
         return self._fClassName
 
     @property
-    def fName(self):
+    def fName(self) -> str | None:
         """
         The name of the object or None if the :doc:`uproot.reading.ReadOnlyKey`
         was constructed with ``read_strings=False``.
@@ -2724,14 +2970,14 @@ class ReadOnlyKey:
         return self._fName
 
     @property
-    def fTitle(self):
+    def fTitle(self) -> str | None:
         """
         The title of the object or None if the :doc:`uproot.reading.ReadOnlyKey`
         was constructed with ``read_strings=False``.
         """
         return self._fTitle
 
-    def hook_before_interpret(self, **kwargs):
+    def hook_before_interpret(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyKey` constructor before
         interpeting anything.
@@ -2740,7 +2986,7 @@ class ReadOnlyKey:
         :doc:`uproot.reading.ReadOnlyKey` constructor.
         """
 
-    def hook_before_strings(self, **kwargs):
+    def hook_before_strings(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyKey` constructor after
         interpeting the header and before interpreting
@@ -2751,7 +2997,7 @@ class ReadOnlyKey:
         Only called if ``read_strings=True`` is passed to the constructor.
         """
 
-    def hook_after_interpret(self, **kwargs):
+    def hook_after_interpret(self, **kwargs: Any) -> None:
         """
         Called in the :doc:`uproot.reading.ReadOnlyKey` constructor after
         interpeting everything.
@@ -2759,3 +3005,24 @@ class ReadOnlyKey:
         This is the last hook called in the
         :doc:`uproot.reading.ReadOnlyKey` constructor.
         """
+
+
+if TYPE_CHECKING:
+
+    class _StringReadOnlyKey(ReadOnlyKey):
+        @property
+        def fClassName(self) -> str: ...
+
+        @property
+        def fName(self) -> str: ...
+
+        @property
+        def fTitle(self) -> str: ...
+
+        def name(self, cycle: bool = False) -> str: ...
+
+        def title(self) -> str: ...
+
+        def classname(
+            self, encoded: bool = False, version: int | str | None = None
+        ) -> str: ...

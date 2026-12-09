@@ -9,18 +9,27 @@ from __future__ import annotations
 
 __lazy_modules__ = {"numpy"}
 
+from typing import TYPE_CHECKING, Any, Literal, cast, overload
+
 import numpy
 
 import uproot
+
+if TYPE_CHECKING:
+    import uproot._util
+    import uproot.behaviors.TAxis
+    import uproot.extras
+    import uproot.models.TArray
+    from uproot._typing import BoostHistogram, HistHistogram, NDArrayAny
 
 boost_metadata = {"name": "fName", "label": "fTitle"}
 boost_axis_metadata = {"name": "fName", "label": "fTitle"}
 
 
-def _boost_axis(axis, metadata):
+def _boost_axis(axis: uproot.behaviors.TAxis.TAxis, metadata: dict[str, str]) -> Any:
     boost_histogram = uproot.extras.boost_histogram()
 
-    fNbins = axis.member("fNbins")
+    fNbins: int = axis.member("fNbins")
     fXbins = axis.member("fXbins", none_if_missing=True)
 
     labels = axis._bin_labels()
@@ -43,13 +52,13 @@ def _boost_axis(axis, metadata):
             "is converted to a numerical axis and its labels are dropped",
         )
 
+    out: Any
     if labels is not None:
         try:
-            labels = [int(x) for x in labels]
-            category_cls = boost_histogram.axis.IntCategory
+            int_labels = [int(x) for x in labels]
+            out = boost_histogram.axis.IntCategory(int_labels)
         except ValueError:
-            category_cls = boost_histogram.axis.StrCategory
-        out = category_cls(labels)
+            out = boost_histogram.axis.StrCategory(labels)
 
     elif fXbins is None or len(fXbins) != fNbins + 1:
         out = boost_histogram.axis.Regular(
@@ -68,7 +77,9 @@ def _boost_axis(axis, metadata):
     return out
 
 
-def _warn_category_underflow(axis, nonempty):
+def _warn_category_underflow(
+    axis: uproot.behaviors.TAxis.TAxis, nonempty: bool | Any
+) -> None:
     # ROOT fills a labeled axis's underflow bin only from numerical fills (unknown
     # labels go to overflow), but boost-histogram categories have no underflow
     if nonempty:
@@ -84,31 +95,44 @@ class Histogram:
     Abstract class for histograms.
     """
 
+    if TYPE_CHECKING:
+        _values: NDArrayAny
+        _variances: NDArrayAny
+
+        def member(
+            self, name: str, all: bool = False, none_if_missing: bool = False
+        ) -> Any: ...
+
+        def base(self, *bases: Any) -> Any: ...
+
+        def _values_variances(self, flow: bool) -> tuple[NDArrayAny, NDArrayAny]: ...
+
     @property
-    def name(self):
+    def name(self) -> str:
         """
         The name of the histogram.
         """
-        return self.member("fName")
+        return cast(str, self.member("fName"))
 
     @property
-    def title(self):
+    def title(self) -> str:
         """
         The title of the histogram.
         """
-        return self.member("fTitle")
+        return cast(str, self.member("fTitle"))
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         """
         Two histograms are equal if their axes are equal, their values are equal,
         and their variances are equal.
         """
         if type(self) is not type(other):
             return False
-        if self.axes != other.axes:
+        other_hist = other
+        if self.axes != other_hist.axes:
             return False
         self_values, self_variances = self._values_variances(True)
-        other_values, other_variances = other._values_variances(True)
+        other_values, other_variances = other_hist._values_variances(True)
         # bins can legitimately be NaN (e.g. profile errors with negative weights)
         values_equal = numpy.array_equal(self_values, other_values, equal_nan=True)
         variances_equal = numpy.array_equal(
@@ -117,13 +141,13 @@ class Histogram:
         return values_equal and variances_equal
 
     @property
-    def axes(self):
+    def axes(self) -> tuple[uproot.behaviors.TAxis.TAxis, ...]:
         """
         A tuple of all :doc:`uproot.behaviors.TAxis.TAxis` objects.
         """
         raise NotImplementedError(repr(self))
 
-    def axis(self, axis):
+    def axis(self, axis: int | str) -> uproot.behaviors.TAxis.TAxis:
         """
         Returns a specified :doc:`uproot.behaviors.TAxis.TAxis` object.
 
@@ -141,26 +165,26 @@ class Histogram:
         raise NotImplementedError(repr(self))
 
     @property
-    def weighted(self):
+    def weighted(self) -> bool:
         """
         True if the histogram has weights (``fSumw2``); False otherwise.
         """
         sumw2 = self.member("fSumw2")
-        return (
+        return bool(
             sumw2 is not None
             and len(sumw2) > 0
             and len(sumw2) == self.member("fNcells")
         )
 
     @property
-    def kind(self):
+    def kind(self) -> str:
         """
         The meaning of this object: ``"COUNT"`` for true histograms (TH*) and
         ``"MEAN"`` for profile plots (TProfile*).
         """
         raise NotImplementedError(repr(self))
 
-    def values(self, flow=False):
+    def values(self, flow: bool = False) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins before and
@@ -173,7 +197,7 @@ class Histogram:
         """
         raise NotImplementedError(repr(self))
 
-    def errors(self, flow=False):
+    def errors(self, flow: bool = False) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins before and
@@ -191,7 +215,7 @@ class Histogram:
         _values, variances = self._values_variances(flow)
         return numpy.sqrt(variances)
 
-    def variances(self, flow=False):
+    def variances(self, flow: bool = False) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins before and
@@ -210,7 +234,7 @@ class Histogram:
         _values, variances = self._values_variances(flow)
         return variances
 
-    def counts(self, flow=False):
+    def counts(self, flow: bool = False) -> NDArrayAny:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins before and
@@ -221,7 +245,11 @@ class Histogram:
         """
         return self.values(flow=flow)
 
-    def to_boost(self, metadata=None, axis_metadata=None):
+    def to_boost(
+        self,
+        metadata: dict[str, str] | None = None,
+        axis_metadata: dict[str, str] | None = None,
+    ) -> BoostHistogram:
         """
         Args:
             metadata (dict of str \u2192 str): Metadata to collect (keys) and
@@ -240,7 +268,7 @@ class Histogram:
 
         boost_histogram = uproot.extras.boost_histogram()
 
-        sumw2 = None
+        sumw2: NDArrayAny | None = None
         if self.weighted:  # ensures self.member("fSumw2") exists
             values, sumw2 = self._values_variances(flow=True)
             storage = boost_histogram.storage.Weight()
@@ -289,9 +317,13 @@ class Histogram:
         else:
             view[...] = values
 
-        return out
+        return cast("BoostHistogram", out)
 
-    def to_hist(self, metadata=None, axis_metadata=None):
+    def to_hist(
+        self,
+        metadata: dict[str, str] | None = None,
+        axis_metadata: dict[str, str] | None = None,
+    ) -> HistHistogram:
         """
         Args:
             metadata (dict of str \u2192 str): Metadata to collect (keys) and
@@ -306,12 +338,15 @@ class Histogram:
         if metadata is None:
             metadata = boost_metadata
 
-        return uproot.extras.hist().Hist(
-            self.to_boost(metadata=metadata, axis_metadata=axis_metadata)
+        return cast(
+            "HistHistogram",
+            uproot.extras.hist().Hist(
+                self.to_boost(metadata=metadata, axis_metadata=axis_metadata)
+            ),
         )
 
     # Support direct conversion to histograms, such as bh.Histogram(self) or hist.Hist(self)
-    def _to_boost_histogram_(self):
+    def _to_boost_histogram_(self) -> BoostHistogram:
         return self.to_boost()
 
 
@@ -322,20 +357,24 @@ class TH1(Histogram):
     """
 
     @property
-    def axes(self):
-        return (self.member("fXaxis"),)
+    def axes(self) -> tuple[uproot.behaviors.TAxis.TAxis]:
+        return (cast("uproot.behaviors.TAxis.TAxis", self.member("fXaxis")),)
 
-    def axis(self, axis=0):  # default axis for one-dimensional is intentional
+    def axis(
+        self, axis: int | str = 0
+    ) -> (
+        uproot.behaviors.TAxis.TAxis
+    ):  # default axis for one-dimensional is intentional
         if axis == 0 or axis == -1 or axis == "x":
-            return self.member("fXaxis")
+            return cast("uproot.behaviors.TAxis.TAxis", self.member("fXaxis"))
         else:
             raise ValueError("axis must be 0 (-1) or 'x' for a TH1")
 
     @property
-    def kind(self):
+    def kind(self) -> Literal["COUNT"]:
         return "COUNT"
 
-    def values(self, flow=False):
+    def values(self, flow: bool = False) -> NDArrayAny:
         if hasattr(self, "_values"):
             values = self._values
         else:
@@ -348,7 +387,7 @@ class TH1(Histogram):
         else:
             return values[1:-1]
 
-    def _values_variances(self, flow):
+    def _values_variances(self, flow: bool) -> tuple[NDArrayAny, NDArrayAny]:
         values = self.values(flow=True)
 
         if hasattr(self, "_variances"):
@@ -371,7 +410,29 @@ class TH1(Histogram):
         else:
             return values[1:-1], variances[1:-1]
 
-    def to_numpy(self, flow=False, dd=False):
+    @overload
+    def to_numpy(
+        self, flow: bool = False, dd: Literal[False] = False
+    ) -> tuple[NDArrayAny, NDArrayAny]: ...
+
+    @overload
+    def to_numpy(
+        self, flow: bool = False, *, dd: Literal[True]
+    ) -> tuple[NDArrayAny, tuple[NDArrayAny]]: ...
+
+    @overload
+    def to_numpy(
+        self, flow: bool, dd: Literal[True]
+    ) -> tuple[NDArrayAny, tuple[NDArrayAny]]: ...
+
+    @overload
+    def to_numpy(
+        self, flow: bool = False, dd: bool = False
+    ) -> tuple[NDArrayAny, NDArrayAny] | tuple[NDArrayAny, tuple[NDArrayAny]]: ...
+
+    def to_numpy(
+        self, flow: bool = False, dd: bool = False
+    ) -> tuple[NDArrayAny, NDArrayAny] | tuple[NDArrayAny, tuple[NDArrayAny]]:
         """
         Args:
             flow (bool): If True, include underflow and overflow bins; otherwise,

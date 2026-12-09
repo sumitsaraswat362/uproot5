@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, cast
 if TYPE_CHECKING:
     import os
 
-    import awkward as ak  # type: ignore[import-untyped]
+    import awkward as ak
     import boost_histogram as bh
     import dask.array as da
     import dask_awkward.lib.core as dak_core
@@ -37,7 +37,7 @@ LibraryLike: TypeAlias = "str | uproot.interpretation.library.Library"
 
 AwkwardArray: TypeAlias = "ak.Array"
 AwkwardForm: TypeAlias = "ak.forms.Form"
-BoostHistogram: TypeAlias = "bh.Histogram"
+BoostHistogram: TypeAlias = "bh.Histogram[Any]"
 HistHistogram: TypeAlias = "hist.Hist[Any]"
 DaskArray: TypeAlias = "da.Array"
 DaskAwkwardArray: TypeAlias = "dak_core.Array"
@@ -48,9 +48,9 @@ PandasDataFrame: TypeAlias = "pd.DataFrame"
 
 
 class ReadableBinaryProtocol(Protocol):
-    def read(self, size: int = ..., /) -> bytes: ...
+    def read(self, size: int, /) -> Any: ...
 
-    def seek(self, offset: int, whence: int = ..., /) -> int: ...
+    def seek(self, offset: int, /) -> Any: ...
 
 
 class WritableBinaryProtocol(Protocol):
@@ -66,7 +66,7 @@ class WritableBinaryProtocol(Protocol):
 
 
 class ExecutorProtocol(Protocol):
-    def submit(self, task: Callable[..., Any], *args: Any, **kwargs: Any) -> Any: ...
+    def submit(self, task: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any: ...
 
 
 class SupportsWrite(Protocol):

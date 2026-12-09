@@ -27,6 +27,7 @@ import sys
 import threading
 from collections.abc import Iterable, Mapping, MutableMapping
 from keyword import iskeyword
+from typing import TYPE_CHECKING, Any, Generic, Literal, Self, TypeVar, cast, overload
 
 import awkward
 import numpy
@@ -38,50 +39,282 @@ import uproot.source.chunk
 import uproot.source.coalesce
 from uproot._util import get_ttree_form, no_filter, unset
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from types import TracebackType
+
+    import uproot._util
+    import uproot.behaviors.TTree
+    import uproot.cache
+    import uproot.compression
+    import uproot.exceptions
+    import uproot.interpretation
+    import uproot.interpretation.identify
+    import uproot.interpretation.jagged
+    import uproot.interpretation.library
+    import uproot.interpretation.numerical
+    import uproot.interpretation.objects
+    import uproot.language
+    import uproot.model
+    import uproot.models.TBasket
+    import uproot.models.TObjArray
+    import uproot.reading
+    import uproot.source.cursor
+    import uproot.source.fsspec
+    import uproot.source.futures
+    import uproot.streamers
+    from uproot._typing import (
+        AwkwardArray,
+        ExecutorProtocol,
+        FilterLike,
+        LibraryLike,
+        NDArrayAny,
+        PandasDataFrame,
+        SupportsWrite,
+    )
+
+_HasDataT = TypeVar("_HasDataT")
+
 np_uint8 = numpy.dtype("u1")
 
 
-class _NoClose:
-    def __init__(self, hasbranches):
+class _NoClose(Generic[_HasDataT]):
+    hasbranches: _HasDataT
+
+    def __init__(self, hasbranches: _HasDataT) -> None:
         self.hasbranches = hasbranches
 
-    def __enter__(self):
+    def __enter__(self) -> _HasDataT:
         return self.hasbranches
 
-    def __exit__(self, exception_type, exception_value, traceback):
+    def __exit__(
+        self,
+        exception_type: type[BaseException] | None,
+        exception_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         pass
 
-    def __getattr__(self, attr):
+    def __getattr__(self, attr: str) -> Any:
         return getattr(self.hasbranches, attr)
 
-    def __getitem__(self, where):
-        return self.hasbranches[where]
+    def __getitem__(self, where: Any) -> Any:
+        return cast(Any, self.hasbranches)[where]
+
+
+@overload
+def iterate(
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
+    *,
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    step_size: int | str = "100 MB",
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: Literal["ak"] = "ak",
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: str | None = None,
+    report: Literal[False] = False,
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> Iterator[AwkwardArray]: ...
+
+
+@overload
+def iterate(
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
+    *,
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    step_size: int | str = "100 MB",
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: Literal["ak"] = "ak",
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: str | None = None,
+    report: Literal[True],
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> Iterator[tuple[AwkwardArray, Report]]: ...
+
+
+@overload
+def iterate(
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
+    *,
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    step_size: int | str = "100 MB",
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: Literal["np"],
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: None = None,
+    report: Literal[False] = False,
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> Iterator[dict[str, NDArrayAny]]: ...
+
+
+@overload
+def iterate(
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
+    *,
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    step_size: int | str = "100 MB",
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: Literal["np"],
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: None = None,
+    report: Literal[True],
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> Iterator[tuple[dict[str, NDArrayAny], Report]]: ...
+
+
+@overload
+def iterate(
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
+    *,
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    step_size: int | str = "100 MB",
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: Literal["pd"],
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: None = None,
+    report: Literal[False] = False,
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> Iterator[PandasDataFrame]: ...
+
+
+@overload
+def iterate(
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
+    *,
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    step_size: int | str = "100 MB",
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: Literal["pd"],
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: None = None,
+    report: Literal[True],
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> Iterator[tuple[PandasDataFrame, Report]]: ...
+
+
+@overload
+def iterate(
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
+    *,
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    step_size: int | str = "100 MB",
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: LibraryLike = "ak",
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: Any = None,
+    report: bool = False,
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> Iterator[Any]: ...
 
 
 def iterate(
-    files,
-    expressions=None,
-    cut=None,
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
     *,
-    filter_name=no_filter,
-    filter_typename=no_filter,
-    filter_branch=no_filter,
-    filter_field=no_filter,
-    aliases=None,
-    language=uproot.language.python.python_language,
-    step_size="100 MB",
-    decompression_executor=None,
-    interpretation_executor=None,
-    library="ak",
-    backend="cpu",
-    interpreter="cpu",
-    ak_add_doc=False,
-    how=None,
-    report=False,
-    custom_classes=None,
-    allow_missing=False,
-    **options,
-):
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    step_size: int | str = "100 MB",
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: LibraryLike = "ak",
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: Any = None,
+    report: bool = False,
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> Iterator[Any]:
     """
     Args:
         files: See below.
@@ -277,7 +510,9 @@ def iterate(
                     ):
                         if report:
                             arrays, rep = item
-                            arrays = library.global_index(arrays, global_offset)
+                            arrays = cast(Any, library).global_index(
+                                arrays, global_offset
+                            )
                             rep = rep.to_global(global_offset)
                             popper = [arrays]
                             del arrays
@@ -285,7 +520,9 @@ def iterate(
                             yield popper.pop(), rep
 
                         else:
-                            popper = [library.global_index(item, global_offset)]
+                            popper = [
+                                cast(Any, library).global_index(item, global_offset)
+                            ]
                             del item
                             yield popper.pop()
 
@@ -298,30 +535,138 @@ def iterate(
                 global_offset += hasbranches.num_entries
 
 
+@overload
 def concatenate(
-    files,
-    expressions=None,
-    cut=None,
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
     *,
-    filter_name=no_filter,
-    filter_typename=no_filter,
-    filter_branch=no_filter,
-    filter_field=no_filter,
-    aliases=None,
-    language=uproot.language.python.python_language,
-    entry_start=None,
-    entry_stop=None,
-    decompression_executor=None,
-    interpretation_executor=None,
-    library="ak",
-    backend="cpu",
-    interpreter="cpu",
-    ak_add_doc=False,
-    how=None,
-    custom_classes=None,
-    allow_missing=False,
-    **options,
-):
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    entry_start: int | None = None,
+    entry_stop: int | None = None,
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: Literal["ak"] = "ak",
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: str | None = None,
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> AwkwardArray: ...
+
+
+@overload
+def concatenate(
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
+    *,
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    entry_start: int | None = None,
+    entry_stop: int | None = None,
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: Literal["np"],
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: None = None,
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> dict[str, NDArrayAny]: ...
+
+
+@overload
+def concatenate(
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
+    *,
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    entry_start: int | None = None,
+    entry_stop: int | None = None,
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: Literal["pd"],
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: None = None,
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> PandasDataFrame: ...
+
+
+@overload
+def concatenate(
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
+    *,
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    entry_start: int | None = None,
+    entry_stop: int | None = None,
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: LibraryLike = "ak",
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: Any = None,
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> Any: ...
+
+
+def concatenate(
+    files: Any,
+    expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+    cut: str | None = None,
+    *,
+    filter_name: FilterLike = no_filter,
+    filter_typename: FilterLike = no_filter,
+    filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+    filter_field: Callable[[Any], Any] | Any | None = no_filter,
+    aliases: Mapping[str, str] | None = None,
+    language: uproot.language.Language = uproot.language.python.python_language,
+    entry_start: int | None = None,
+    entry_stop: int | None = None,
+    decompression_executor: ExecutorProtocol | None = None,
+    interpretation_executor: ExecutorProtocol | None = None,
+    library: LibraryLike = "ak",
+    backend: str = "cpu",
+    interpreter: str = "cpu",
+    ak_add_doc: bool | dict[str, str] = False,
+    how: Any = None,
+    custom_classes: MutableMapping[str, Any] | None = None,
+    allow_missing: bool = False,
+    **options: Any,
+) -> Any:
     """
     Args:
         files: See below.
@@ -543,7 +888,7 @@ def concatenate(
                     ak_add_doc=ak_add_doc,
                     how=how,
                 )
-                arrays = library.global_index(arrays, global_start)
+                arrays = cast(Any, library).global_index(arrays, global_start)
             except uproot.exceptions.KeyInFileError:
                 if allow_missing:
                     global_start = global_stop
@@ -554,7 +899,7 @@ def concatenate(
             all_arrays.append(arrays)
             global_start = global_stop
 
-    return library.concatenate(all_arrays)
+    return cast(Any, library).concatenate(all_arrays)
 
 
 class Report:
@@ -589,21 +934,32 @@ class Report:
 
     """
 
-    def __init__(self, source, tree_entry_start, tree_entry_stop, global_offset=0):
+    _source: Any
+    _tree_entry_start: int
+    _tree_entry_stop: int
+    _global_offset: int
+
+    def __init__(
+        self,
+        source: Any,
+        tree_entry_start: int,
+        tree_entry_stop: int,
+        global_offset: int = 0,
+    ) -> None:
         self._source = source
         self._tree_entry_start = tree_entry_start
         self._tree_entry_stop = tree_entry_stop
         self._global_offset = global_offset
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<Report start={} stop={} source={}>".format(
             self.global_entry_start,
             self.global_entry_stop,
-            repr(self._source.file.file_path + ":" + self._source.object_path),
+            repr(f"{self._source.file.file_path}:{self._source.object_path}"),
         )
 
     @property
-    def source(self):
+    def source(self) -> Any:
         """
         The object (:doc:`uproot.behaviors.TBranch.TBranch` or
         :doc:`uproot.behaviors.TTree.TTree`) that this batch of data
@@ -612,23 +968,23 @@ class Report:
         return self._source
 
     @property
-    def tree(self):
+    def tree(self) -> uproot.behaviors.TTree.TTree:
         """
         The :doc:`uproot.behaviors.TTree.TTree` that this batch of data
         came from.
         """
-        return self._source.tree
+        return cast("uproot.behaviors.TTree.TTree", self._source.tree)
 
     @property
-    def file(self):
+    def file(self) -> uproot.reading.ReadOnlyFile:
         """
         The :doc:`uproot.reading.ReadOnlyFile` that this batch of data
         came from.
         """
-        return self._source.file
+        return cast("uproot.reading.ReadOnlyFile", self._source.file)
 
     @property
-    def file_path(self):
+    def file_path(self) -> Any:
         """
         The path/name of the :doc:`uproot.reading.ReadOnlyFile` that
         this batch of data came from.
@@ -636,7 +992,7 @@ class Report:
         return self._source.file.file_path
 
     @property
-    def tree_entry_start(self):
+    def tree_entry_start(self) -> int:
         """
         First entry in the batch, counting zero at the start of the current
         ``TTree`` (current file).
@@ -644,7 +1000,7 @@ class Report:
         return self._tree_entry_start
 
     @property
-    def tree_entry_stop(self):
+    def tree_entry_stop(self) -> int:
         """
         First entry *after* the batch (last entry plus one), counting zero at
         the start of the ``TTree`` (current file).
@@ -652,7 +1008,7 @@ class Report:
         return self._tree_entry_stop
 
     @property
-    def global_entry_start(self):
+    def global_entry_start(self) -> int:
         """
         First entry in the batch, counting zero at the start of iteration
         (potentially over many files).
@@ -660,7 +1016,7 @@ class Report:
         return self._tree_entry_start + self._global_offset
 
     @property
-    def global_entry_stop(self):
+    def global_entry_stop(self) -> int:
         """
         First entry *after* the batch (last entry plust one), counting zero at
         the start of iteration (potentially over many files).
@@ -668,7 +1024,7 @@ class Report:
         return self._tree_entry_stop + self._global_offset
 
     @property
-    def start(self):
+    def start(self) -> int:
         """
         A synonym for
         :ref:`uproot.behaviors.TBranch.Report.global_entry_start`.
@@ -676,7 +1032,7 @@ class Report:
         return self._tree_entry_start + self._global_offset
 
     @property
-    def stop(self):
+    def stop(self) -> int:
         """
         A synonym for
         :ref:`uproot.behaviors.TBranch.Report.global_entry_stop`.
@@ -684,7 +1040,7 @@ class Report:
         return self._tree_entry_stop + self._global_offset
 
     @property
-    def global_offset(self):
+    def global_offset(self) -> int:
         """
         Number of entries between the start of iteration and the start of this
         ``TTree``. The
@@ -696,7 +1052,7 @@ class Report:
         """
         return self._global_offset
 
-    def to_global(self, global_offset):
+    def to_global(self, global_offset: int) -> Report:
         """
         Copies the data in this :doc:`uproot.behaviors.TBranch.Report` to
         another with a new
@@ -707,7 +1063,12 @@ class Report:
         )
 
 
-def _ak_add_doc(array, hasbranches, ak_add_doc, top_level):
+def _ak_add_doc(
+    array: Any,
+    hasbranches: HasBranches,
+    ak_add_doc: bool | dict[str, str],
+    top_level: bool,
+) -> Any:
     if type(array).__module__ == "awkward.highlevel":
         array.layout.parameters.update(
             uproot._util.ak_add_doc_parameters(hasbranches, ak_add_doc, top_level)
@@ -715,7 +1076,7 @@ def _ak_add_doc(array, hasbranches, ak_add_doc, top_level):
     return array
 
 
-class HasBranches(Mapping):
+class HasBranches(Mapping[str, Any]):
     """
     Abstract class of behaviors for anything that "has branches," namely
     :doc:`uproot.behaviors.TTree.TTree` and
@@ -733,28 +1094,64 @@ class HasBranches(Mapping):
         my_tree["branch/subbranch/subsubbranch"]
     """
 
+    if TYPE_CHECKING:
+        _file: uproot.reading.ReadOnlyFile
+        _parent: Any
+        _lookup: dict[str, TBranch]
+
+        @property
+        def name(self) -> str: ...
+
+        @property
+        def num_entries(self) -> int: ...
+
+        @property
+        def title(self) -> str: ...
+
+        @property
+        def object_path(self) -> str: ...
+
+        @property
+        def cache_key(self) -> str: ...
+
+        @property
+        def tree(self) -> uproot.behaviors.TTree.TTree: ...
+
+        @property
+        def aliases(self) -> dict[str, str]: ...
+
+        @property
+        def file(self) -> uproot.reading.ReadOnlyFile: ...
+
+        @property
+        def parent(self) -> Any: ...
+
+        def member(
+            self, name: str, all: bool = False, none_if_missing: bool = False
+        ) -> Any: ...
+
     @property
-    def branches(self):
+    def branches(self) -> list[TBranch]:
         """
         The list of :doc:`uproot.behaviors.TBranch.TBranch` directly under
         this :doc:`uproot.behaviors.TTree.TTree` or
         :doc:`uproot.behaviors.TBranch.TBranch` (i.e. not recursive).
         """
-        return self.member("fBranches")
+        return cast("list[TBranch]", self.member("fBranches"))
 
     def show(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        recursive=True,
-        full_paths=True,
-        name_width=20,
-        typename_width=24,
-        interpretation_width=30,
-        stream=sys.stdout,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
+        name_width: int = 20,
+        typename_width: int = 24,
+        interpretation_width: int = 30,
+        stream: SupportsWrite = sys.stdout,
+    ) -> None:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -842,27 +1239,119 @@ class HasBranches(Mapping):
 
             stream.write(formatter.format(name, typename, interp).rstrip(" ") + "\n")
 
+    @overload
     def arrays(
         self,
-        expressions=None,
-        cut=None,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        aliases=None,
-        language=uproot.language.python.python_language,
-        entry_start=None,
-        entry_stop=None,
-        decompression_executor=None,
-        interpretation_executor=None,
-        array_cache="inherit",
-        library="ak",
-        ak_add_doc=False,
-        how=None,
-        virtual=False,
-        access_log=None,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: Literal["ak"] = "ak",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: str | None = None,
+        virtual: bool = False,
+        access_log: Any = None,
+    ) -> AwkwardArray: ...
+
+    @overload
+    def arrays(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: Literal["np"],
+        ak_add_doc: bool | dict[str, str] = False,
+        how: None = None,
+        virtual: bool = False,
+        access_log: Any = None,
+    ) -> dict[str, NDArrayAny]: ...
+
+    @overload
+    def arrays(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: Literal["pd"],
+        ak_add_doc: bool | dict[str, str] = False,
+        how: None = None,
+        virtual: bool = False,
+        access_log: Any = None,
+    ) -> PandasDataFrame: ...
+
+    @overload
+    def arrays(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: LibraryLike = "ak",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: Any = None,
+        virtual: bool = False,
+        access_log: Any = None,
+    ) -> Any: ...
+
+    def arrays(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: LibraryLike = "ak",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: Any = None,
+        virtual: bool = False,
+        access_log: Any = None,
+    ) -> Any:
         """
         Args:
             expressions (None, str, or list of str): Names of ``TBranches`` or
@@ -1027,20 +1516,20 @@ class HasBranches(Mapping):
     def _virtual_arrays(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        recursive=True,
-        full_paths=True,
-        ignore_duplicates=False,
-        entry_start=None,
-        entry_stop=None,
-        decompression_executor=None,
-        interpretation_executor=None,
-        array_cache="inherit",
-        ak_add_doc=False,
-        access_log=None,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
+        ignore_duplicates: bool = False,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        ak_add_doc: bool | dict[str, str] = False,
+        access_log: Any = None,
+    ) -> AwkwardArray:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -1159,11 +1648,15 @@ class HasBranches(Mapping):
 
         # we're dealing with a single branch here:
         if isinstance(self, TBranch) and len(keys) == 0:
-            filter_branch = uproot._util.regularize_filter(filter_branch)
+            reg_filter_branch = cast(
+                "Callable[[TBranch], bool]",
+                uproot._util.regularize_filter(filter_branch),
+            )
             return self.parent._virtual_arrays(
                 filter_name=filter_name,
                 filter_typename=filter_typename,
-                filter_branch=lambda branch: branch is self and filter_branch(branch),
+                filter_branch=lambda branch: branch is self
+                and reg_filter_branch(branch),
                 recursive=recursive,
                 full_paths=full_paths,
                 ignore_duplicates=ignore_duplicates,
@@ -1187,7 +1680,7 @@ class HasBranches(Mapping):
         # The buffer replacements of FormMappingInfoWithVirtualArrays are VirtualArrays
         container = form_mapping_info.buffer_replacements(
             self,
-            keys,
+            frozenset(keys),
             entry_start,
             entry_stop,
             decompression_executor,
@@ -1204,23 +1697,23 @@ class HasBranches(Mapping):
 
     def _eager_arrays(
         self,
-        expressions=None,
-        cut=None,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        aliases=None,
-        language=uproot.language.python.python_language,
-        entry_start=None,
-        entry_stop=None,
-        decompression_executor=None,
-        interpretation_executor=None,
-        array_cache="inherit",
-        library="ak",
-        ak_add_doc=False,
-        how=None,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: LibraryLike = "ak",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: Any = None,
+    ) -> Any:
         """
         Args:
             expressions (None, str, or list of str): Names of ``TBranches`` or
@@ -1298,13 +1791,17 @@ class HasBranches(Mapping):
         """
         keys = _keys_deep(self)
         if isinstance(self, TBranch) and expressions is None and len(keys) == 0:
-            filter_branch = uproot._util.regularize_filter(filter_branch)
+            reg_filter_branch = cast(
+                "Callable[[TBranch], bool]",
+                uproot._util.regularize_filter(filter_branch),
+            )
             return self.parent._eager_arrays(
                 expressions=expressions,
                 cut=cut,
                 filter_name=filter_name,
                 filter_typename=filter_typename,
-                filter_branch=lambda branch: branch is self and filter_branch(branch),
+                filter_branch=lambda branch: branch is self
+                and reg_filter_branch(branch),
                 aliases=aliases,
                 language=language,
                 entry_start=entry_start,
@@ -1324,11 +1821,13 @@ class HasBranches(Mapping):
             decompression_executor, interpretation_executor, self._file
         )
         array_cache = _regularize_array_cache(array_cache, self._file)
-        library = uproot.interpretation.library._regularize_library(library)
+        lib: Any = uproot.interpretation.library._regularize_library(library)
 
-        def get_from_cache(branchname, interpretation):
+        def get_from_cache(
+            branchname: str, interpretation: uproot.interpretation.Interpretation
+        ) -> Any:
             if array_cache is not None:
-                cache_key = f"{self.cache_key}:{branchname}:{interpretation.cache_key}:{entry_start}-{entry_stop}:{library.name}"
+                cache_key = f"{self.cache_key}:{branchname}:{interpretation.cache_key}:{entry_start}-{entry_stop}:{lib.name}"
                 return array_cache.get(cache_key)
             else:
                 return None
@@ -1347,8 +1846,8 @@ class HasBranches(Mapping):
             get_from_cache,
         )
 
-        ranges_or_baskets = []
-        checked = set()
+        ranges_or_baskets: list[tuple[TBranch, int, Any]] = []
+        checked: set[str] = set()
         for _, context in expression_context:
             for branch in context["branches"]:
                 if (
@@ -1377,7 +1876,7 @@ class HasBranches(Mapping):
             entry_stop,
             decompression_executor,
             interpretation_executor,
-            library,
+            lib,
             arrays,
             False,
             interp_options,
@@ -1390,7 +1889,7 @@ class HasBranches(Mapping):
             arrays,
             expression_context,
             branchid_interpretation,
-            library,
+            lib,
             how,
             ak_add_doc,
         )
@@ -1402,7 +1901,7 @@ class HasBranches(Mapping):
                     if branch.cache_key not in checked:
                         checked.add(branch.cache_key)
                         interpretation = branchid_interpretation[branch.cache_key]
-                        cache_key = f"{self.cache_key}:{expression}:{interpretation.cache_key}:{entry_start}-{entry_stop}:{library.name}"
+                        cache_key = f"{self.cache_key}:{expression}:{interpretation.cache_key}:{entry_start}-{entry_stop}:{lib.name}"
                         array_cache[cache_key] = arrays[branch.cache_key]
 
         output = language.compute_expressions(
@@ -1423,29 +1922,183 @@ class HasBranches(Mapping):
         ]
 
         return _ak_add_doc(
-            library.group(output, expression_context, how), self, ak_add_doc, True
+            lib.group(output, expression_context, how), self, ak_add_doc, True
         )
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        library: Literal["ak"] = "ak",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: str | None = None,
+        report: Literal[False] = False,
+    ) -> Iterator[AwkwardArray]: ...
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        library: Literal["ak"] = "ak",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: str | None = None,
+        report: Literal[True],
+    ) -> Iterator[tuple[AwkwardArray, Report]]: ...
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        library: Literal["np"],
+        ak_add_doc: bool | dict[str, str] = False,
+        how: None = None,
+        report: Literal[False] = False,
+    ) -> Iterator[dict[str, NDArrayAny]]: ...
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        library: Literal["np"],
+        ak_add_doc: bool | dict[str, str] = False,
+        how: None = None,
+        report: Literal[True],
+    ) -> Iterator[tuple[dict[str, NDArrayAny], Report]]: ...
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        library: Literal["pd"],
+        ak_add_doc: bool | dict[str, str] = False,
+        how: None = None,
+        report: Literal[False] = False,
+    ) -> Iterator[PandasDataFrame]: ...
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        library: Literal["pd"],
+        ak_add_doc: bool | dict[str, str] = False,
+        how: None = None,
+        report: Literal[True],
+    ) -> Iterator[tuple[PandasDataFrame, Report]]: ...
+
+    @overload
+    def iterate(
+        self,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
+        *,
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        library: LibraryLike = "ak",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: Any = None,
+        report: bool = False,
+    ) -> Iterator[Any]: ...
 
     def iterate(
         self,
-        expressions=None,
-        cut=None,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        aliases=None,
-        language=uproot.language.python.python_language,
-        entry_start=None,
-        entry_stop=None,
-        step_size="100 MB",
-        decompression_executor=None,
-        interpretation_executor=None,
-        library="ak",
-        ak_add_doc=False,
-        how=None,
-        report=False,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        step_size: int | str = "100 MB",
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        library: LibraryLike = "ak",
+        ak_add_doc: bool | dict[str, str] = False,
+        how: Any = None,
+        report: bool = False,
+    ) -> Iterator[Any]:
         """
         Args:
             expressions (None, str, or list of str): Names of ``TBranches`` or
@@ -1528,13 +2181,17 @@ class HasBranches(Mapping):
         uproot._util.check_step_size(step_size)
         keys = _keys_deep(self)
         if isinstance(self, TBranch) and expressions is None and len(keys) == 0:
-            filter_branch = uproot._util.regularize_filter(filter_branch)
+            reg_filter_branch = cast(
+                "Callable[[TBranch], bool]",
+                uproot._util.regularize_filter(filter_branch),
+            )
             yield from self.parent.iterate(
                 expressions=expressions,
                 cut=cut,
                 filter_name=filter_name,
                 filter_typename=filter_typename,
-                filter_branch=lambda branch: branch is self and filter_branch(branch),
+                filter_branch=lambda branch: branch is self
+                and reg_filter_branch(branch),
                 aliases=aliases,
                 language=language,
                 entry_start=entry_start,
@@ -1555,7 +2212,7 @@ class HasBranches(Mapping):
             decompression_executor, interpretation_executor = _regularize_executors(
                 decompression_executor, interpretation_executor, self._file
             )
-            library = uproot.interpretation.library._regularize_library(library)
+            lib: Any = uproot.interpretation.library._regularize_library(library)
 
             aliases = _regularize_aliases(self, aliases)
             (
@@ -1582,12 +2239,12 @@ class HasBranches(Mapping):
                 self, step_size, entry_start, entry_stop, branchid_interpretation
             )
 
-            previous_baskets = {}
+            previous_baskets: dict[tuple[str, int], Any] = {}
             for sub_entry_start in range(entry_start, entry_stop, entry_step):
                 sub_entry_stop = min(sub_entry_start + entry_step, entry_stop)
 
-                ranges_or_baskets = []
-                checked = set()
+                ranges_or_baskets: list[tuple[TBranch, int, Any]] = []
+                checked: set[str] = set()
                 for _, context in expression_context:
                     for branch in context["branches"]:
                         if branch.cache_key not in checked and not isinstance(
@@ -1623,7 +2280,7 @@ class HasBranches(Mapping):
                     sub_entry_stop,
                     decompression_executor,
                     interpretation_executor,
-                    library,
+                    lib,
                     arrays,
                     True,
                     interp_options,
@@ -1633,7 +2290,7 @@ class HasBranches(Mapping):
                     arrays,
                     expression_context,
                     branchid_interpretation,
-                    library,
+                    lib,
                     how,
                     ak_add_doc,
                 )
@@ -1658,7 +2315,7 @@ class HasBranches(Mapping):
                 ]
 
                 out = _ak_add_doc(
-                    library.group(output, minimized_expression_context, how),
+                    lib.group(output, minimized_expression_context, how),
                     self,
                     ak_add_doc,
                     True,
@@ -1684,16 +2341,16 @@ class HasBranches(Mapping):
                 else:
                     yield popper.pop()
 
-    def keys(
+    def keys(  # type: ignore[override]
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        recursive=True,
-        full_paths=True,
-        ignore_duplicates=False,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
+        ignore_duplicates: bool = False,
+    ) -> list[str]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -1725,14 +2382,14 @@ class HasBranches(Mapping):
             )
         )
 
-    def values(
+    def values(  # type: ignore[override]
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        recursive=True,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+    ) -> list[TBranch]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -1762,15 +2419,15 @@ class HasBranches(Mapping):
             )
         )
 
-    def items(
+    def items(  # type: ignore[override]
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        recursive=True,
-        full_paths=True,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
+    ) -> list[tuple[str, TBranch]]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -1804,12 +2461,12 @@ class HasBranches(Mapping):
     def typenames(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        recursive=True,
-        full_paths=True,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
+    ) -> dict[str, str]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -1843,13 +2500,13 @@ class HasBranches(Mapping):
     def iterkeys(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        recursive=True,
-        full_paths=True,
-        ignore_duplicates=False,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
+        ignore_duplicates: bool = False,
+    ) -> Iterator[str]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -1884,11 +2541,11 @@ class HasBranches(Mapping):
     def itervalues(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        recursive=True,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+    ) -> Iterator[TBranch]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -1921,13 +2578,13 @@ class HasBranches(Mapping):
     def iteritems(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        recursive=True,
-        full_paths=True,
-        ignore_duplicates=False,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
+        ignore_duplicates: bool = False,
+    ) -> Iterator[tuple[str, TBranch]]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -1999,12 +2656,12 @@ class HasBranches(Mapping):
     def itertypenames(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        recursive=True,
-        full_paths=True,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+        full_paths: bool = True,
+    ) -> Iterator[tuple[str, str]]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -2034,7 +2691,7 @@ class HasBranches(Mapping):
         ):
             yield k, v.typename
 
-    def _ipython_key_completions_(self):
+    def _ipython_key_completions_(self) -> Iterator[str]:
         """
         Supports key-completion in an IPython or Jupyter kernel.
         """
@@ -2042,18 +2699,18 @@ class HasBranches(Mapping):
 
     def num_entries_for(
         self,
-        memory_size,
-        expressions=None,
-        cut=None,
+        memory_size: int | str,
+        expressions: str | Iterable[str] | Mapping[str, Any] | None = None,
+        cut: str | None = None,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        aliases=None,
-        language=uproot.language.python.python_language,
-        entry_start=None,
-        entry_stop=None,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        aliases: Mapping[str, str] | None = None,
+        language: uproot.language.Language = uproot.language.python.python_language,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+    ) -> int:
         """
         Args:
             memory_size (int or str): An integer is interpreted as a number of
@@ -2132,11 +2789,11 @@ class HasBranches(Mapping):
     def common_entry_offsets(
         self,
         *,
-        filter_name=no_filter,
-        filter_typename=no_filter,
-        filter_branch=no_filter,
-        recursive=True,
-    ):
+        filter_name: FilterLike = no_filter,
+        filter_typename: FilterLike = no_filter,
+        filter_branch: Callable[[Any], Any] | Any | None = no_filter,
+        recursive: bool = True,
+    ) -> list[int]:
         """
         Args:
             filter_name (None, glob string, regex string in ``"/pattern/i"`` syntax, function of str \u2192 bool, or iterable of the above): A
@@ -2161,7 +2818,7 @@ class HasBranches(Mapping):
         the output is identical to
         :ref:`uproot.behaviors.TBranch.TBranch.entry_offsets`.
         """
-        branches = self.itervalues(
+        branches: Iterable[TBranch] = self.itervalues(
             filter_name=filter_name,
             filter_typename=filter_typename,
             filter_branch=filter_branch,
@@ -2170,7 +2827,7 @@ class HasBranches(Mapping):
         # reading a TBranch decompresses its own TBaskets too
         if isinstance(self, TBranch):
             branches = (self, *branches)
-        common_offsets = None
+        common_offsets: set[int] | None = None
         for branch in branches:
             if branch.num_baskets == 0:
                 continue
@@ -2178,11 +2835,11 @@ class HasBranches(Mapping):
             common_offsets = own if common_offsets is None else common_offsets & own
         return [0] if common_offsets is None else sorted(common_offsets)
 
-    def __getitem__(self, where):
+    def __getitem__(self, where: int | str) -> TBranch:
         original_where = where
 
         if uproot._util.isint(where):
-            return self.branches[where]
+            return self.branches[cast(int, where)]
         elif isinstance(where, str):
             where = uproot._util.ensure_str(where)
         else:
@@ -2199,7 +2856,7 @@ class HasBranches(Mapping):
             return got
 
         if "/" in where:
-            this = self
+            this: Any = self
             try:
                 for piece in where.split("/"):
                     if piece != "":
@@ -2211,7 +2868,7 @@ class HasBranches(Mapping):
                     file_path=self._file.file_path,
                     object_path=self.object_path,
                 ) from None
-            return this
+            return cast(TBranch, this)
 
         elif recursive:
             got = _get_recursive(self, where)
@@ -2233,10 +2890,10 @@ class HasBranches(Mapping):
                 object_path=self.object_path,
             )
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[TBranch]:  # type: ignore[override]
         yield from self.branches
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.branches)
 
     @property
@@ -2245,7 +2902,7 @@ class HasBranches(Mapping):
 
         Returns: uproot.source.chunk.Source or None
         """
-        if isinstance(self, uproot.model.Model) and isinstance(
+        if isinstance(cast(Any, self), uproot.model.Model) and isinstance(
             self._file, uproot.reading.ReadOnlyFile
         ):
             return self._file.source
@@ -2271,33 +2928,123 @@ class TBranch(HasBranches):
         my_branch["subbranch/subsubbranch"]
     """
 
-    # Set on first use, so instances unpickled without it still work
-    _uncompressed_bytes_cache = None
+    if TYPE_CHECKING:
+        _interpretation: Any
+        _typename: str | None
+        _streamer: (
+            uproot.streamers.Model_TStreamerInfo
+            | uproot.streamers.Model_TStreamerElement
+            | None
+        )
+        _streamer_isTClonesArray: bool
+        _cache_key: str | None
+        _context: dict[str, Any]
+        _num_normal_baskets: int
+        _embedded_baskets: list[uproot.models.TBasket.Model_TBasket] | None
+        _embedded_baskets_lock: threading.Lock | None
+        _cursor_baskets: uproot.source.cursor.Cursor
+        _tree_iofeatures: Any
+        _index: int
+        _members: dict[str, Any]
 
-    def __getstate__(self):
+        @property
+        def classname(self) -> str: ...
+
+        def has_member(self, name: str, all: bool = False) -> bool: ...
+
+    # Set on first use, so instances unpickled without it still work
+    _uncompressed_bytes_cache: NDArrayAny | None = None
+
+    def __getstate__(self) -> tuple[Any, dict[str, Any]]:
         # The sizes can be read again, but would be sent with every Dask task
-        class_data, instance_data = super().__getstate__()
+        class_data, instance_data = cast(Any, super()).__getstate__()
         instance_data.pop("_uncompressed_bytes_cache", None)
         return class_data, instance_data
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         if len(self) == 0:
             return f"<{self.classname} {self.name!r} at 0x{id(self):012x}>"
         else:
             return f"<{self.classname} {self.name!r} ({len(self)} subbranches) at 0x{id(self):012x}>"
 
+    @overload
     def array(
         self,
-        interpretation=None,
-        entry_start=None,
-        entry_stop=None,
+        interpretation: (
+            uproot.interpretation.Interpretation | numpy.dtype[Any] | str | None
+        ) = None,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
         *,
-        decompression_executor=None,
-        interpretation_executor=None,
-        array_cache="inherit",
-        library="ak",
-        ak_add_doc=False,
-    ):
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: Literal["ak"] = "ak",
+        ak_add_doc: bool | dict[str, str] = False,
+    ) -> AwkwardArray: ...
+
+    @overload
+    def array(
+        self,
+        interpretation: (
+            uproot.interpretation.Interpretation | numpy.dtype[Any] | str | None
+        ) = None,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        *,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: Literal["np"],
+        ak_add_doc: bool | dict[str, str] = False,
+    ) -> NDArrayAny: ...
+
+    @overload
+    def array(
+        self,
+        interpretation: (
+            uproot.interpretation.Interpretation | numpy.dtype[Any] | str | None
+        ) = None,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        *,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: Literal["pd"],
+        ak_add_doc: bool | dict[str, str] = False,
+    ) -> Any: ...
+
+    @overload
+    def array(
+        self,
+        interpretation: (
+            uproot.interpretation.Interpretation | numpy.dtype[Any] | str | None
+        ) = None,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        *,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: LibraryLike = "ak",
+        ak_add_doc: bool | dict[str, str] = False,
+    ) -> Any: ...
+
+    def array(
+        self,
+        interpretation: (
+            uproot.interpretation.Interpretation | numpy.dtype[Any] | str | None
+        ) = None,
+        entry_start: int | None = None,
+        entry_stop: int | None = None,
+        *,
+        decompression_executor: ExecutorProtocol | None = None,
+        interpretation_executor: ExecutorProtocol | None = None,
+        array_cache: MutableMapping[Any, Any] | int | str | None = "inherit",
+        library: LibraryLike = "ak",
+        ak_add_doc: bool | dict[str, str] = False,
+    ) -> Any:
         """
         Args:
             interpretation (None or :doc:`uproot.interpretation.Interpretation`): An
@@ -2360,18 +3107,20 @@ class TBranch(HasBranches):
             decompression_executor, interpretation_executor, self._file
         )
         array_cache = _regularize_array_cache(array_cache, self._file)
-        library = uproot.interpretation.library._regularize_library(library)
+        lib: Any = uproot.interpretation.library._regularize_library(library)
 
-        def get_from_cache(branchname, interpretation):
+        def get_from_cache(
+            branchname: str, interpretation: uproot.interpretation.Interpretation
+        ) -> Any:
             if array_cache is not None:
-                cache_key = f"{self.cache_key}:{branchname}:{interpretation.cache_key}:{entry_start}-{entry_stop}:{library.name}"
+                cache_key = f"{self.cache_key}:{branchname}:{interpretation.cache_key}:{entry_start}-{entry_stop}:{lib.name}"
                 return array_cache.get(cache_key)
             else:
                 return None
 
-        arrays = {}
-        expression_context = []
-        branchid_interpretation = {}
+        arrays: dict[str, Any] = {}
+        expression_context: list[tuple[str, dict[str, Any]]] = []
+        branchid_interpretation: dict[str, uproot.interpretation.Interpretation] = {}
         _regularize_branchname(
             self,
             self.name,
@@ -2385,8 +3134,8 @@ class TBranch(HasBranches):
             False,
         )
 
-        ranges_or_baskets = []
-        checked = set()
+        ranges_or_baskets: list[tuple[TBranch, int, Any]] = []
+        checked: set[str] = set()
         for _, context in expression_context:
             for branch in context["branches"]:
                 if branch.cache_key not in checked and not isinstance(
@@ -2409,7 +3158,7 @@ class TBranch(HasBranches):
             entry_stop,
             decompression_executor,
             interpretation_executor,
-            library,
+            lib,
             arrays,
             False,
             interp_options,
@@ -2419,18 +3168,18 @@ class TBranch(HasBranches):
             arrays,
             expression_context,
             branchid_interpretation,
-            library,
+            lib,
             None,
             ak_add_doc,
         )
 
         if array_cache is not None:
-            cache_key = f"{self.cache_key}:{self.name}:{interpretation.cache_key}:{entry_start}-{entry_stop}:{library.name}"
+            cache_key = f"{self.cache_key}:{self.name}:{interpretation.cache_key}:{entry_start}-{entry_stop}:{lib.name}"
             array_cache[cache_key] = arrays[self.cache_key]
 
         return arrays[self.cache_key]
 
-    def __array__(self, *args, **kwargs):
+    def __array__(self, *args: Any, **kwargs: Any) -> NDArrayAny:
         out = self.array(library="np")
         if args == () and kwargs == {}:
             return out
@@ -2438,7 +3187,7 @@ class TBranch(HasBranches):
             return numpy.array(out, *args, **kwargs)
 
     @property
-    def name(self):
+    def name(self) -> str:
         """
         Name of the ``TBranch``.
 
@@ -2446,17 +3195,17 @@ class TBranch(HasBranches):
         sometimes necessary to address a branch by its
         :ref:`uproot.behaviors.TBranch.TBranch.index`.
         """
-        return self.member("fName")
+        return cast(str, self.member("fName"))
 
     @property
-    def title(self):
+    def title(self) -> str:
         """
         Title of the ``TBranch``.
         """
-        return self.member("fTitle")
+        return cast(str, self.member("fTitle"))
 
     @property
-    def object_path(self):
+    def object_path(self) -> str:
         """
         Object path of the ``TBranch``.
         """
@@ -2464,7 +3213,7 @@ class TBranch(HasBranches):
         return f"{self.parent.object_path}{sep}{self.name}"
 
     @property
-    def cache_key(self):
+    def cache_key(self) -> str:
         """
         String that uniquely specifies this ``TBranch`` in its path, to use as
         part of object and array cache keys.
@@ -2475,7 +3224,7 @@ class TBranch(HasBranches):
         return self._cache_key
 
     @property
-    def index(self):
+    def index(self) -> int:
         """
         Integer position of this ``TBranch`` in its parent's list of branches.
 
@@ -2490,7 +3239,7 @@ class TBranch(HasBranches):
         return self._index
 
     @property
-    def interpretation(self):
+    def interpretation(self) -> uproot.interpretation.Interpretation:
         """
         The standard :doc:`uproot.interpretation.Interpretation` of this
         ``TBranch`` as an array, derived from
@@ -2513,10 +3262,10 @@ class TBranch(HasBranches):
                 )
             except uproot.interpretation.identify.UnknownInterpretation as err:
                 self._interpretation = err
-        return self._interpretation
+        return cast("uproot.interpretation.Interpretation", self._interpretation)
 
     @property
-    def typename(self):
+    def typename(self) -> str:
         """
         The C++ typename of the ``TBranch``, derived from its
         :ref:`uproot.behaviors.TBranch.TBranch.interpretation`. If the
@@ -2524,10 +3273,10 @@ class TBranch(HasBranches):
         :doc:`uproot.interpretation.identify.UnknownInterpretation`, the
         typename is ``"unknown"``.
         """
-        return self.interpretation.typename
+        return cast(str, self.interpretation.typename)
 
     @property
-    def num_entries(self):
+    def num_entries(self) -> int:
         """
         The number of entries in the ``TBranch``, as reported by ``fEntries``.
 
@@ -2543,7 +3292,7 @@ class TBranch(HasBranches):
         return int(self.member("fEntries"))  # or fEntryNumber?
 
     @property
-    def entry_offsets(self):
+    def entry_offsets(self) -> list[int]:
         """
         The starting and stopping entry numbers for all the ``TBaskets`` in the
         ``TBranch`` as a list of increasing, non-negative integers.
@@ -2553,6 +3302,7 @@ class TBranch(HasBranches):
         the number of entries
         (:ref:`uproot.behaviors.TBranch.TBranch.num_entries`).
         """
+        out: list[int]
         if self._num_normal_baskets == 0:
             out = [0]
         else:
@@ -2564,7 +3314,7 @@ class TBranch(HasBranches):
 
         if (
             out[-1] != self.num_entries
-            and self.interpretation is not None
+            and cast(Any, self.interpretation) is not None
             and not isinstance(
                 self.interpretation, uproot.interpretation.grouped.AsGrouped
             )
@@ -2577,13 +3327,13 @@ in file {self._file.file_path}"""
         else:
             return out
 
-    def basket_entry_start_stop(self, basket_num):
+    def basket_entry_start_stop(self, basket_num: int) -> tuple[int, int]:
         """
         The starting and stopping entry number for ``TBasket`` number ``basket_num``.
         """
         if 0 <= basket_num < self._num_normal_baskets:
             fBasketEntry = self.member("fBasketEntry")
-            return fBasketEntry[basket_num], fBasketEntry[basket_num + 1]
+            return int(fBasketEntry[basket_num]), int(fBasketEntry[basket_num + 1])
 
         elif 0 <= basket_num < self.num_baskets:
             baskets_before = self._num_normal_baskets
@@ -2608,18 +3358,18 @@ in file {self._file.file_path}"""
             )
 
     @property
-    def tree(self):
+    def tree(self) -> uproot.behaviors.TTree.TTree:
         """
         The ``TTree`` to which this ``TBranch`` belongs. The branch might be
         deeply nested; this property ascends all the way to the top.
         """
-        out = self
+        out: Any = self
         while not isinstance(out, uproot.behaviors.TTree.TTree):
             out = out.parent
         return out
 
     @property
-    def top_level(self):
+    def top_level(self) -> bool:
         """
         True if this branch's immediate :ref:`uproot.model.Model.parent`
         is the ``TTree``; False otherwise.
@@ -2627,7 +3377,13 @@ in file {self._file.file_path}"""
         return isinstance(self.parent, uproot.behaviors.TTree.TTree)
 
     @property
-    def streamer(self):
+    def streamer(
+        self,
+    ) -> (
+        uproot.streamers.Model_TStreamerInfo
+        | uproot.streamers.Model_TStreamerElement
+        | None
+    ):
         """
         The ``TStreamerInfo`` or ``TStreamerElement`` for this ``TBranch``,
         which may be None.
@@ -2637,8 +3393,8 @@ in file {self._file.file_path}"""
         ``TBranchElements`` can have streamers.)
         """
         if self._streamer is None:
-            clean_name = _branch_clean_name.match(self.name).group(2)
-            clean_parentname = _branch_clean_parent_name.match(self.name)
+            clean_name = cast(Any, _branch_clean_name.match(self.name)).group(2)
+            clean_parentname_match = _branch_clean_parent_name.match(self.name)
             fParentName = self.member("fParentName", none_if_missing=True)
             fClassName = self.member("fClassName", none_if_missing=True)
 
@@ -2662,16 +3418,16 @@ in file {self._file.file_path}"""
                             self._streamer = element
                             break
 
-                    if self._streamer is None and clean_parentname is not None:
-                        clean_parentname = clean_parentname.group(2)
+                    if self._streamer is None and clean_parentname_match is not None:
+                        clean_parentname = clean_parentname_match.group(2)
                         for element in streamerinfo.walk_members(self._file.streamers):
                             if element.name == clean_parentname:
                                 substreamerinfo = self._file.streamer_named(
                                     element.typename
                                 )
-                                for subelement in substreamerinfo.walk_members(
-                                    self._file.streamers
-                                ):
+                                for subelement in cast(
+                                    Any, substreamerinfo
+                                ).walk_members(self._file.streamers):
                                     if subelement.name == clean_name:
                                         self._streamer = subelement
                                         break
@@ -2691,7 +3447,7 @@ in file {self._file.file_path}"""
                     self._streamer_isTClonesArray = True
                     fClonesName = self.member("fClonesName", none_if_missing=True)
                     fClonesName = fClonesName.replace(" ", "") if fClonesName else None
-                    matches = self._file.streamers.get(fClonesName)
+                    matches = self._file.streamers.get(cast(str, fClonesName))
                 else:
                     matches = self._file.streamers.get(fClassName)
 
@@ -2701,7 +3457,7 @@ in file {self._file.file_path}"""
         return self._streamer
 
     @property
-    def context(self):
+    def context(self) -> dict[str, Any]:
         """
         Auxiliary data used in deserialization. This is a *copy* of the
         ``context`` dict at the time that the ``TBranch`` was deserialized
@@ -2710,7 +3466,7 @@ in file {self._file.file_path}"""
         return self._context
 
     @property
-    def aliases(self):
+    def aliases(self) -> dict[str, str]:
         """
         The :ref:`uproot.behaviors.TTree.TTree.aliases`, which are used as the
         ``aliases`` argument to
@@ -2725,7 +3481,7 @@ in file {self._file.file_path}"""
         return self.tree.aliases
 
     @property
-    def count_branch(self):
+    def count_branch(self) -> TBranch | None:
         """
         The ``TBranch`` object in which this branch's "counts" reside or None
         if this branch has no "counts".
@@ -2734,12 +3490,12 @@ in file {self._file.file_path}"""
         while isinstance(out, uproot.model.Model) and out.is_instance("TLeaf"):
             out = out.parent
         if isinstance(out, uproot.model.Model) and out.is_instance("TBranch"):
-            return out
+            return cast(TBranch, out)
         else:
             return None
 
     @property
-    def count_leaf(self):
+    def count_leaf(self) -> Any:
         """
         The ``TLeaf`` object of this branch's "counts" or None if this branch
         has no "counts".
@@ -2750,7 +3506,7 @@ in file {self._file.file_path}"""
         return leaves[0].member("fLeafCount")
 
     @property
-    def compression(self):
+    def compression(self) -> uproot.compression.Compression:
         """
         A :doc:`uproot.compression.Compression` object describing the
         compression setting for the ``TBranch``.
@@ -2764,10 +3520,13 @@ in file {self._file.file_path}"""
         :ref:`uproot.models.TBasket.Model_TBasket.block_compression_info` if
         you're paranoid.
         """
-        return uproot.compression.Compression.from_code(self.member("fCompress"))
+        return cast(
+            "uproot.compression.Compression",
+            uproot.compression.Compression.from_code(self.member("fCompress")),
+        )
 
     @property
-    def compressed_bytes(self):
+    def compressed_bytes(self) -> int:
         """
         The number of compressed bytes in all ``TBaskets`` of this ``TBranch``,
         including the TKey headers (which are always uncompressed).
@@ -2775,10 +3534,10 @@ in file {self._file.file_path}"""
         This information is specified in the ``TBranch`` metadata (``fZipBytes``)
         and can be determined without reading any additional data.
         """
-        return self.member("fZipBytes")
+        return int(self.member("fZipBytes"))
 
     @property
-    def uncompressed_bytes(self):
+    def uncompressed_bytes(self) -> int:
         """
         The number of uncompressed bytes in all ``TBaskets`` of this ``TBranch``,
         including the TKey headers.
@@ -2786,10 +3545,10 @@ in file {self._file.file_path}"""
         This information is specified in the ``TBranch`` metadata (``fTotBytes``)
         and can be determined without reading any additional data.
         """
-        return self.member("fTotBytes")
+        return int(self.member("fTotBytes"))
 
     @property
-    def compression_ratio(self):
+    def compression_ratio(self) -> float:
         """
         The number of uncompressed bytes divided by the number of compressed
         bytes for this ``TBranch``.
@@ -2800,7 +3559,7 @@ in file {self._file.file_path}"""
         return float(self.uncompressed_bytes) / float(self.compressed_bytes)
 
     @property
-    def num_baskets(self):
+    def num_baskets(self) -> int:
         """
         The number of ``TBaskets`` in this ``TBranch``, including both normal
         (free) ``TBaskets`` and
@@ -2808,7 +3567,7 @@ in file {self._file.file_path}"""
         """
         return self._num_normal_baskets + len(self.embedded_baskets)
 
-    def basket(self, basket_num):
+    def basket(self, basket_num: int) -> uproot.models.TBasket.Model_TBasket:
         """
         The :doc:`uproot.models.TBasket.Model_TBasket` at index ``basket_num``.
 
@@ -2817,8 +3576,16 @@ in file {self._file.file_path}"""
         """
         if 0 <= basket_num < self._num_normal_baskets:
             chunk, cursor = self.basket_chunk_cursor(basket_num)
-            return uproot.models.TBasket.Model_TBasket.read(
-                chunk, cursor, {"basket_num": basket_num}, self._file, self._file, self
+            return cast(
+                "uproot.models.TBasket.Model_TBasket",
+                uproot.models.TBasket.Model_TBasket.read(
+                    chunk,
+                    cursor,
+                    {"basket_num": basket_num},
+                    self._file,
+                    self._file,
+                    self,
+                ),
             )
         elif 0 <= basket_num < self.num_baskets:
             return self.embedded_baskets[basket_num - self._num_normal_baskets]
@@ -2828,7 +3595,9 @@ in file {self._file.file_path}"""
 in file {self._file.file_path}"""
             )
 
-    def basket_chunk_cursor(self, basket_num):
+    def basket_chunk_cursor(
+        self, basket_num: int
+    ) -> tuple[uproot.source.chunk.Chunk, uproot.source.cursor.Cursor]:
         """
         Returns a :doc:`uproot.source.chunk.Chunk` and
         :doc:`uproot.source.cursor.Cursor` as a 2-tuple for a given
@@ -2861,7 +3630,7 @@ in file {self._file.file_path}"""
 in file {self._file.file_path}"""
             )
 
-    def basket_compressed_bytes(self, basket_num):
+    def basket_compressed_bytes(self, basket_num: int) -> int:
         """
         The number of compressed bytes for the ``TBasket`` at ``basket_num``,
         including the TKey header.
@@ -2873,16 +3642,18 @@ in file {self._file.file_path}"""
         if 0 <= basket_num < self._num_normal_baskets:
             return int(self.member("fBasketBytes")[basket_num])
         elif 0 <= basket_num < self.num_baskets:
-            return self.embedded_baskets[
-                basket_num - self._num_normal_baskets
-            ].compressed_bytes
+            return int(
+                self.embedded_baskets[
+                    basket_num - self._num_normal_baskets
+                ].compressed_bytes
+            )
         else:
             raise IndexError(
                 f"""branch {self.name!r} has {self.num_baskets} baskets; cannot get basket chunk {basket_num}
 in file {self._file.file_path}"""
             )
 
-    def basket_uncompressed_bytes(self, basket_num):
+    def basket_uncompressed_bytes(self, basket_num: int) -> int:
         """
         The number of uncompressed bytes for the ``TBasket`` at ``basket_num``,
         including the TKey header.
@@ -2898,14 +3669,14 @@ in file {self._file.file_path}"""
                 cache[basket_num] = _key_uncompressed_bytes(self.basket_key(basket_num))
             return int(cache[basket_num])
         elif 0 <= basket_num < self.num_baskets:
-            return self.basket(basket_num).uncompressed_bytes
+            return int(self.basket(basket_num).uncompressed_bytes)
         else:
             raise IndexError(
                 f"""branch {self.name!r} has {self.num_baskets} baskets; cannot get basket {basket_num}
 in file {self._file.file_path}"""
             )
 
-    def basket_key(self, basket_num):
+    def basket_key(self, basket_num: int) -> uproot.reading.ReadOnlyKey:
         """
         The ``TKey`` (:doc:`uproot.reading.ReadOnlyKey`) for the ``TBasket``
         at ``basket_num``.
@@ -2929,7 +3700,7 @@ in file {self._file.file_path}"""
 in file {self._file.file_path}"""
             )
 
-    def _get_uncompressed_bytes_cache(self):
+    def _get_uncompressed_bytes_cache(self) -> NDArrayAny:
         # Uncompressed bytes of each normal basket, -1 if not read yet
         if self._uncompressed_bytes_cache is None:
             self._uncompressed_bytes_cache = numpy.full(
@@ -2937,12 +3708,14 @@ in file {self._file.file_path}"""
             )
         return self._uncompressed_bytes_cache
 
-    def _basket_key_range(self, basket_num):
+    def _basket_key_range(self, basket_num: int) -> tuple[int, int]:
         # xrootd doesn't like NumPy ints
         start = int(self.member("fBasketSeek")[basket_num])
         return start, start + uproot.reading._key_format_big.size
 
-    def _basket_key_from_chunk(self, chunk):
+    def _basket_key_from_chunk(
+        self, chunk: uproot.source.chunk.Chunk
+    ) -> uproot.reading.ReadOnlyKey:
         return uproot.reading.ReadOnlyKey(
             chunk,
             uproot.source.cursor.Cursor(chunk.start),
@@ -2953,7 +3726,7 @@ in file {self._file.file_path}"""
         )
 
     @property
-    def embedded_baskets(self):
+    def embedded_baskets(self) -> list[uproot.models.TBasket.Model_TBasket]:
         """
         The ``TBaskets`` that are embedded within the ``TBranch`` metadata,
         usually because the ROOT process that was writing the file closed
@@ -2964,6 +3737,7 @@ in file {self._file.file_path}"""
             baskets = uproot.models.TObjArray.Model_TObjArrayOfTBaskets.read(
                 self.tree.chunk, cursor, {}, self._file, self._file, self
             )
+            assert self._embedded_baskets_lock is not None
             with self._embedded_baskets_lock:
                 self._embedded_baskets = []
                 for basket in baskets:
@@ -2975,7 +3749,9 @@ in file {self._file.file_path}"""
 
         return self._embedded_baskets
 
-    def entries_to_ranges_or_baskets(self, entry_start, entry_stop):
+    def entries_to_ranges_or_baskets(
+        self, entry_start: int, entry_stop: int
+    ) -> list[tuple[int, tuple[int, int] | uproot.models.TBasket.Model_TBasket]]:
         """
         Returns a list of (start, stop) integer pairs for free (normal)
         ``TBaskets`` and :doc:`uproot.models.TBasket.Model_TBasket` objects
@@ -2987,14 +3763,16 @@ in file {self._file.file_path}"""
         read and interpreted.
         """
         entry_offsets = self.entry_offsets
-        out = []
+        out: list[tuple[int, tuple[int, int] | uproot.models.TBasket.Model_TBasket]] = (
+            []
+        )
         start = entry_offsets[0]
         for basket_num, stop in enumerate(entry_offsets[1:]):
             if entry_start < stop and (
                 start < entry_stop or entry_start == entry_stop == start
             ):
                 if 0 <= basket_num < self._num_normal_baskets:
-                    byte_start = self.member("fBasketSeek")[basket_num]
+                    byte_start = int(self.member("fBasketSeek")[basket_num])
                     byte_stop = byte_start + self.basket_compressed_bytes(basket_num)
                     out.append((basket_num, (byte_start, byte_stop)))
                 elif 0 <= basket_num < self.num_baskets:
@@ -3004,7 +3782,13 @@ in file {self._file.file_path}"""
             start = stop
         return out
 
-    def postprocess(self, chunk, cursor, context, file):
+    def postprocess(
+        self,
+        chunk: uproot.source.chunk.Chunk,
+        cursor: uproot.source.cursor.Cursor,
+        context: MutableMapping[str, Any],
+        file: uproot.reading.ReadOnlyFile,
+    ) -> Self:
         fWriteBasket = self.member("fWriteBasket")
 
         self._lookup = {}
@@ -3068,7 +3852,9 @@ in file {self._file.file_path}"""
 
         return self
 
-    def _awkward_check(self, interpretation):
+    def _awkward_check(
+        self, interpretation: uproot.interpretation.objects.AsObjects
+    ) -> None:
         try:
             interpretation.awkward_form(self.file)
         except uproot.interpretation.objects.CannotBeAwkward as err:
@@ -3085,13 +3871,13 @@ in object {self.object_path}"""
 
     def debug(
         self,
-        entry,
-        skip_bytes=None,
-        limit_bytes=None,
-        dtype=None,
-        offset=0,
-        stream=sys.stdout,
-    ):
+        entry: int,
+        skip_bytes: int | None = None,
+        limit_bytes: int | None = None,
+        dtype: numpy.dtype[Any] | str | None = None,
+        offset: int = 0,
+        stream: SupportsWrite = sys.stdout,
+    ) -> None:
         """
         Args:
             entry (int): Entry number to inspect. Note: this debugging routine
@@ -3145,7 +3931,12 @@ in object {self.object_path}"""
             chunk, limit_bytes=limit_bytes, dtype=dtype, offset=offset, stream=stream
         )
 
-    def debug_array(self, entry, skip_bytes=0, dtype=np_uint8):
+    def debug_array(
+        self,
+        entry: int,
+        skip_bytes: int = 0,
+        dtype: numpy.dtype[Any] | str = np_uint8,
+    ) -> NDArrayAny:
         """
         Args:
             entry (int): Entry number to inspect. Note: this debugging routine
@@ -3168,10 +3959,15 @@ in object {self.object_path}"""
         out = self.array(
             interpretation, entry_start=entry, entry_stop=entry + 1, library="np"
         )[0][skip_bytes:]
-        return out[: (len(out) // dtype.itemsize) * dtype.itemsize].view(dtype)
+        return cast(
+            "NDArrayAny",
+            out[: (len(out) // dtype.itemsize) * dtype.itemsize].view(dtype),
+        )
 
 
-def _filter_name_deep(filter_name, hasbranches, branch):
+def _filter_name_deep(
+    filter_name: Callable[[str], bool], hasbranches: HasBranches, branch: TBranch
+) -> bool:
     shallow = name = branch.name
     if filter_name(name):
         return True
@@ -3184,21 +3980,22 @@ def _filter_name_deep(filter_name, hasbranches, branch):
     return filter_name("/" + name)
 
 
-def _keys_deep(hasbranches):
+def _keys_deep(hasbranches: HasBranches) -> set[str]:
     out = set()
     for branch in hasbranches.itervalues(recursive=True):
         name = branch.name
         out.add(name)
-        while branch is not hasbranches:
-            branch = branch.parent  # noqa: PLW2901 (overwriting branch)
-            if branch is not hasbranches:
-                name = branch.name + "/" + name
+        current: Any = branch
+        while current is not hasbranches:
+            current = current.parent
+            if current is not hasbranches:
+                name = current.name + "/" + name
         out.add(name)
         out.add("/" + name)
     return out
 
 
-def _get_recursive(hasbranches, where):
+def _get_recursive(hasbranches: HasBranches, where: str) -> TBranch | None:
     got = hasbranches._lookup.get(where)
     if got is not None:
         return got
@@ -3210,7 +4007,9 @@ def _get_recursive(hasbranches, where):
         return None
 
 
-def _regularize_entries_start_stop(num_entries, entry_start, entry_stop):
+def _regularize_entries_start_stop(
+    num_entries: int, entry_start: int | None, entry_stop: int | None
+) -> tuple[int, int]:
     if entry_start is None:
         entry_start = 0
     elif entry_start < 0:
@@ -3229,25 +4028,45 @@ def _regularize_entries_start_stop(num_entries, entry_start, entry_stop):
     return int(entry_start), int(entry_stop)
 
 
-def _regularize_executors(decompression_executor, interpretation_executor, file):
+def _regularize_executors(
+    decompression_executor: ExecutorProtocol | None,
+    interpretation_executor: ExecutorProtocol | None,
+    file: uproot.reading.ReadOnlyFile | None,
+) -> tuple[ExecutorProtocol, ExecutorProtocol]:
     if file is None:
-        if decompression_executor is None:
-            decompression_executor = uproot.source.futures.TrivialExecutor()
-        if interpretation_executor is None:
-            interpretation_executor = uproot.source.futures.TrivialExecutor()
+        decomp: ExecutorProtocol = (
+            cast("ExecutorProtocol", uproot.source.futures.TrivialExecutor())
+            if decompression_executor is None
+            else decompression_executor
+        )
+        interp: ExecutorProtocol = (
+            cast("ExecutorProtocol", uproot.source.futures.TrivialExecutor())
+            if interpretation_executor is None
+            else interpretation_executor
+        )
     else:
-        if decompression_executor is None:
-            decompression_executor = file.decompression_executor
-        if interpretation_executor is None:
-            interpretation_executor = file.interpretation_executor
-    return decompression_executor, interpretation_executor
+        decomp = (
+            file.decompression_executor
+            if decompression_executor is None
+            else decompression_executor
+        )
+        interp = (
+            file.interpretation_executor
+            if interpretation_executor is None
+            else interpretation_executor
+        )
+    return decomp, interp
 
 
-def _regularize_array_cache(array_cache, file):
+def _regularize_array_cache(
+    array_cache: MutableMapping[Any, Any] | int | str | None,
+    file: uproot.reading.CommonFileMethods | None,
+) -> MutableMapping[Any, Any] | None:
     if isinstance(array_cache, MutableMapping):
         return array_cache
     elif isinstance(array_cache, str) and array_cache == "inherit":
-        return file._array_cache
+        assert file is not None
+        return cast("uproot.reading.ReadOnlyFile", file)._array_cache
     elif array_cache is None:
         return None
     elif uproot._util.isint(array_cache) or isinstance(array_cache, str):
@@ -3256,7 +4075,9 @@ def _regularize_array_cache(array_cache, file):
         raise TypeError("array_cache must be None, a MutableMapping, or a memory size")
 
 
-def _regularize_aliases(hasbranches, aliases):
+def _regularize_aliases(
+    hasbranches: HasBranches, aliases: Mapping[str, str] | None
+) -> dict[str, str]:
     if aliases is None:
         return hasbranches.aliases
     else:
@@ -3265,7 +4086,9 @@ def _regularize_aliases(hasbranches, aliases):
         return new_aliases
 
 
-def _regularize_backend_interpreter(hasbranches, backend, interpreter):
+def _regularize_backend_interpreter(
+    hasbranches: Any, backend: str, interpreter: str
+) -> dict[str, str]:
     """
     The ``backend``/``interpreter`` keywords to pass on to an RNTuple's
     ``iterate``/``arrays``. A TTree reads only on the CPU, so asking it for
@@ -3283,7 +4106,9 @@ def _regularize_backend_interpreter(hasbranches, backend, interpreter):
         return {"backend": backend, "interpreter": interpreter}
 
 
-def _regularize_interpretation(interpretation):
+def _regularize_interpretation(
+    interpretation: uproot.interpretation.Interpretation | numpy.dtype[Any] | str,
+) -> uproot.interpretation.Interpretation:
     if isinstance(interpretation, uproot.interpretation.Interpretation):
         return interpretation
     else:
@@ -3293,17 +4118,17 @@ def _regularize_interpretation(interpretation):
 
 
 def _regularize_branchname(
-    hasbranches,
-    branchname,
-    branch,
-    interpretation,
-    get_from_cache,
-    arrays,
-    expression_context,
-    branchid_interpretation,
-    is_primary,
-    is_cut,
-):
+    hasbranches: HasBranches,
+    branchname: str,
+    branch: TBranch,
+    interpretation: uproot.interpretation.Interpretation,
+    get_from_cache: Callable[[str, uproot.interpretation.Interpretation], Any],
+    arrays: dict[str, Any],
+    expression_context: list[tuple[str, dict[str, Any]]],
+    branchid_interpretation: dict[str, uproot.interpretation.Interpretation],
+    is_primary: bool,
+    is_cut: bool,
+) -> None:
     got = get_from_cache(branchname, interpretation)
     if got is not None:
         arrays[branch.cache_key] = got
@@ -3356,19 +4181,19 @@ def _regularize_branchname(
 
 
 def _regularize_expression(
-    hasbranches,
-    expression,
-    keys,
-    aliases,
-    language,
-    get_from_cache,
-    arrays,
-    expression_context,
-    branchid_interpretation,
-    symbol_path,
-    is_cut,
-    rename,
-):
+    hasbranches: HasBranches,
+    expression: str,
+    keys: set[str],
+    aliases: Mapping[str, str],
+    language: uproot.language.Language,
+    get_from_cache: Callable[[str, uproot.interpretation.Interpretation], Any],
+    arrays: dict[str, Any],
+    expression_context: list[tuple[str, dict[str, Any]]],
+    branchid_interpretation: dict[str, uproot.interpretation.Interpretation],
+    symbol_path: tuple[str, ...],
+    is_cut: bool,
+    rename: str | None,
+) -> None:
     is_primary = symbol_path == ()
 
     branch = hasbranches.get(expression)
@@ -3443,7 +4268,9 @@ in file {} at {}""".format(
         expression_context.append((expression, c))
 
 
-def _collect_leaf_cache_keys(branch, result=None):
+def _collect_leaf_cache_keys(
+    branch: TBranch, result: set[str] | None = None
+) -> set[str]:
     """Recursively collect TBranch cache keys of all non-AsGrouped descendants.
 
     Used to classify how an AsGrouped branch should be handled when building
@@ -3453,7 +4280,9 @@ def _collect_leaf_cache_keys(branch, result=None):
     """
     if result is None:
         result = set()
-    for subname in branch.interpretation.subbranches:
+    for subname in cast(
+        "uproot.interpretation.grouped.AsGrouped", branch.interpretation
+    ).subbranches:
         subbranch = branch[subname]
         if isinstance(
             subbranch.interpretation, uproot.interpretation.grouped.AsGrouped
@@ -3467,7 +4296,7 @@ def _collect_leaf_cache_keys(branch, result=None):
     return result
 
 
-def _iter_branch_ancestors(branch):
+def _iter_branch_ancestors(branch: TBranch) -> Iterator[TBranch]:
     """Yield each TBranch ancestor of *branch*, from parent up to the tree root.
 
     Used by the nested-AsGrouped de-duplication step in ``_regularize_expressions``
@@ -3480,20 +4309,24 @@ def _iter_branch_ancestors(branch):
 
 
 def _regularize_expressions(
-    hasbranches,
-    expressions,
-    cut,
-    filter_name,
-    filter_typename,
-    filter_branch,
-    keys,
-    aliases,
-    language,
-    get_from_cache,
-):
-    arrays = {}
-    expression_context = []
-    branchid_interpretation = {}
+    hasbranches: HasBranches,
+    expressions: str | Iterable[Any] | Mapping[str, Any] | None,
+    cut: str | None,
+    filter_name: FilterLike,
+    filter_typename: FilterLike,
+    filter_branch: Callable[[Any], Any] | Any | None,
+    keys: set[str],
+    aliases: Mapping[str, str],
+    language: uproot.language.Language,
+    get_from_cache: Callable[[str, uproot.interpretation.Interpretation], Any],
+) -> tuple[
+    dict[str, Any],
+    list[tuple[str, dict[str, Any]]],
+    dict[str, uproot.interpretation.Interpretation],
+]:
+    arrays: dict[str, Any] = {}
+    expression_context: list[tuple[str, dict[str, Any]]] = []
+    branchid_interpretation: dict[str, uproot.interpretation.Interpretation] = {}
 
     if expressions is None:
         # Collect all matched branches without adding to expression_context yet;
@@ -3538,7 +4371,9 @@ def _regularize_expressions(
                     interp,
                     uproot.interpretation.identify.UnknownInterpretation,
                 )
-                for interp in branch.interpretation.subbranches.values()
+                for interp in cast(
+                    "uproot.interpretation.grouped.AsGrouped", branch.interpretation
+                ).subbranches.values()
             ):
                 continue
             leaf_cache_keys = _collect_leaf_cache_keys(branch)
@@ -3624,20 +4459,21 @@ def _regularize_expressions(
 
     elif isinstance(expressions, Iterable):
         if isinstance(expressions, dict):
-            items = expressions.items()
+            items: Iterable[tuple[str, Any]] = expressions.items()
         else:
-            items = []
+            items_list: list[tuple[str, Any]] = []
             for expression in expressions:
                 if isinstance(expression, str):
-                    items.append((expression, None))
+                    items_list.append((expression, None))
                 elif isinstance(expression, tuple) and len(expression) == 2:
-                    items.append(expression)
+                    items_list.append(expression)
                 else:
                     raise TypeError(
                         "iterable of expressions must be strings or "
                         "name, Interpretation pairs (length-2 tuples), not "
                         + repr(expression)
                     )
+            items = items_list
 
         for expression, interp in items:
             if interp is None:
@@ -3709,27 +4545,27 @@ _basket_arrays_lock = threading.Lock()
 
 
 def _ranges_or_baskets_to_arrays(
-    hasbranches,
-    ranges_or_baskets,
-    branchid_interpretation,
-    entry_start,
-    entry_stop,
-    decompression_executor,
-    interpretation_executor,
-    library,
-    arrays,
-    update_ranges_or_baskets,
-    interp_options,
-):
-    notifications = queue.Queue()
+    hasbranches: HasBranches,
+    ranges_or_baskets: list[tuple[TBranch, int, Any]],
+    branchid_interpretation: dict[str, uproot.interpretation.Interpretation],
+    entry_start: int,
+    entry_stop: int,
+    decompression_executor: ExecutorProtocol,
+    interpretation_executor: ExecutorProtocol,
+    library: uproot.interpretation.library.Library,
+    arrays: dict[str, Any],
+    update_ranges_or_baskets: bool,
+    interp_options: dict[str, Any],
+) -> None:
+    notifications: queue.Queue[Any] = queue.Queue()
 
-    branchid_arrays = {}
-    branchid_num_baskets = {}
-    ranges = []
-    range_args = {}
-    range_original_index = {}
+    branchid_arrays: dict[str, dict[int, Any]] = {}
+    branchid_num_baskets: dict[str, int] = {}
+    ranges: list[tuple[int, int]] = []
+    range_args: dict[tuple[int, int], tuple[TBranch, int]] = {}
+    range_original_index: dict[tuple[int, int], int] = {}
     original_index = 0
-    branchid_to_branch = {}
+    branchid_to_branch: dict[str, TBranch] = {}
 
     for cache_key in branchid_interpretation:
         branchid_num_baskets[cache_key] = 0
@@ -3769,11 +4605,17 @@ def _ranges_or_baskets_to_arrays(
         ):
             branchid_to_branch[cache_key]._awkward_check(interpretation)
 
-    def replace(ranges_or_baskets, original_index, basket):
+    def replace(
+        ranges_or_baskets: list[tuple[TBranch, int, Any]],
+        original_index: int,
+        basket: uproot.models.TBasket.Model_TBasket,
+    ) -> None:
         branch, basket_num, _range_or_basket = ranges_or_baskets[original_index]
         ranges_or_baskets[original_index] = branch, basket_num, basket
 
-    def chunk_to_basket(chunk, branch, basket_num):
+    def chunk_to_basket(
+        chunk: uproot.source.chunk.Chunk, branch: TBranch, basket_num: int
+    ) -> None:
         try:
             cursor = uproot.source.cursor.Cursor(chunk.start)
             basket = uproot.models.TBasket.Model_TBasket.read(
@@ -3794,7 +4636,7 @@ def _ranges_or_baskets_to_arrays(
 
     forth_context = {x: threading.local() for x in branchid_interpretation}
 
-    def basket_to_array(basket):
+    def basket_to_array(basket: uproot.models.TBasket.Model_TBasket) -> None:
         try:
             assert basket.basket_num is not None
             branch = basket.parent
@@ -3822,7 +4664,7 @@ def _ranges_or_baskets_to_arrays(
                 )
 
             basket_num = basket.basket_num
-            basket = None
+            basket = None  # type: ignore[assignment]
 
             with _basket_arrays_lock:
                 basket_arrays[basket_num] = basket_array
@@ -3876,8 +4718,13 @@ def _ranges_or_baskets_to_arrays(
 
 
 def _fix_asgrouped(
-    arrays, expression_context, branchid_interpretation, library, how, ak_add_doc
-):
+    arrays: dict[str, Any],
+    expression_context: list[tuple[str, dict[str, Any]]],
+    branchid_interpretation: dict[str, uproot.interpretation.Interpretation],
+    library: uproot.interpretation.library.Library,
+    how: Any,
+    ak_add_doc: bool | dict[str, str],
+) -> None:
     index_start = 0
     for index_stop, (_, context) in enumerate(expression_context):
         if context["is_branch"]:
@@ -3906,13 +4753,13 @@ def _fix_asgrouped(
                 index_start = index_stop
 
 
-def _key_uncompressed_bytes(key):
+def _key_uncompressed_bytes(key: uproot.reading.ReadOnlyKey) -> int:
     # Add fKeylen to match the header-inclusive value reported by
     # Model_TBasket.uncompressed_bytes.
     return key.data_uncompressed_bytes + key.fKeylen
 
 
-def _check_file_open(file):
+def _check_file_open(file: uproot.reading.ReadOnlyFile) -> None:
     # A closed file must fail whether or not the sizes happen to be cached
     if file.source.closed:
         raise OSError(f"file {file.file_path!r} is closed")
@@ -3922,7 +4769,9 @@ def _check_file_open(file):
 _basket_keys_coalesce_config = uproot.source.coalesce.CoalesceConfig(max_range_gap=0)
 
 
-def _basket_keys_uncompressed_bytes(file, branch_baskets):
+def _basket_keys_uncompressed_bytes(
+    file: uproot.reading.ReadOnlyFile, branch_baskets: list[tuple[TBranch, int]]
+) -> int:
     """
     Total of ``TBranch.basket_uncompressed_bytes`` for normal baskets, with all
     uncached ``TKeys`` read in one request instead of one round trip per basket.
@@ -3944,7 +4793,9 @@ def _basket_keys_uncompressed_bytes(file, branch_baskets):
     )
 
 
-def _read_basket_keys(file, branch_baskets):
+def _read_basket_keys(
+    file: uproot.reading.ReadOnlyFile, branch_baskets: list[tuple[TBranch, int]]
+) -> None:
     source = file.source
     ranges = [branch._basket_key_range(num) for branch, num in branch_baskets]
     # Chunks will not be retained; we don't have to detach_memmap()
@@ -3964,10 +4815,14 @@ def _read_basket_keys(file, branch_baskets):
 
 
 def _hasbranches_num_entries_for(
-    hasbranches, target_num_bytes, entry_start, entry_stop, branchid_interpretation
-):
+    hasbranches: HasBranches,
+    target_num_bytes: int,
+    entry_start: int,
+    entry_stop: int,
+    branchid_interpretation: dict[str, uproot.interpretation.Interpretation],
+) -> int:
     total_bytes = 0.0
-    normal_baskets = []
+    normal_baskets: list[tuple[TBranch, int]] = []
     for branch in hasbranches.itervalues(recursive=True):
         if branch.cache_key in branchid_interpretation:
             entry_offsets = branch.entry_offsets
@@ -3996,11 +4851,15 @@ def _hasbranches_num_entries_for(
 
 
 def _regularize_step_size(
-    hasbranches, step_size, entry_start, entry_stop, branchid_interpretation
-):
+    hasbranches: HasBranches,
+    step_size: int | str,
+    entry_start: int,
+    entry_stop: int,
+    branchid_interpretation: dict[str, uproot.interpretation.Interpretation],
+) -> int:
     uproot._util.check_step_size(step_size)
     if uproot._util.isint(step_size):
-        return step_size
+        return int(step_size)
     target_num_bytes = uproot._util.memory_size(
         step_size,
         "number of entries or memory size string with units "

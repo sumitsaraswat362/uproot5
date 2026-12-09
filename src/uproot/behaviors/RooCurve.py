@@ -6,12 +6,18 @@ This module defines the behaviors of ``RooCurve``.
 
 from __future__ import annotations
 
-__lazy_modules__ = {"numpy"}
+__lazy_modules__ = {"numpy", "typing"}
+
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy
 
 import uproot
 import uproot.behaviors.TGraph
+
+if TYPE_CHECKING:
+    import uproot.extras
+    from uproot._typing import BoostHistogram, HistHistogram, NDArrayAny
 
 # '@fUniqueID', '@fBits', 'fName', 'fTitle', 'fLineColor', 'fLineStyle', 'fLineWidth',
 # 'fFillColor', 'fFillStyle', 'fMarkerColor', 'fMarkerStyle', 'fMarkerSize', 'fNpoints',
@@ -19,10 +25,10 @@ import uproot.behaviors.TGraph
 # '_ymin', '_ymax', '_normValue'
 
 
-def _parse_errs(xvalues, errs):
+def _parse_errs(xvalues: Any, errs: RooCurve) -> tuple[NDArrayAny, NDArrayAny]:
     xvals, yvals = errs.values()
     # Index of one-past right edge
-    right_ind = numpy.argmax(xvals) + 2
+    right_ind = int(numpy.argmax(xvals)) + 2
     up_x = xvals[:right_ind]
     up_y = yvals[:right_ind]
     down_x = numpy.flip(xvals[right_ind:])
@@ -36,10 +42,10 @@ def _parse_errs(xvalues, errs):
     return (up, down)
 
 
-def _centers(edges):
+def _centers(edges: Any) -> NDArrayAny:
     # Lists and tuples would be concatenated, not added
     edges = numpy.asarray(edges, dtype=numpy.float64)
-    return (edges[1:] + edges[:-1]) / 2
+    return cast("NDArrayAny", (edges[1:] + edges[:-1]) / 2)
 
 
 class RooCurve(uproot.behaviors.TGraph.TGraph):
@@ -51,21 +57,21 @@ class RooCurve(uproot.behaviors.TGraph.TGraph):
     """
 
     @property
-    def name(self):
+    def name(self) -> str:
         """
         The name of the histogram.
         """
-        return self.member("fName")
+        return cast(str, self.member("fName"))
 
     @property
-    def title(self):
+    def title(self) -> str:
         """
         The title of the histogram.
         """
-        return self.member("fTitle")
+        return cast(str, self.member("fTitle"))
 
     @property
-    def curve_type(self):
+    def curve_type(self) -> Literal["VALUES", "ERRORS"]:
         """
         Determines whether curve represents values or errors by checking if it is open or closed.
 
@@ -77,7 +83,7 @@ class RooCurve(uproot.behaviors.TGraph.TGraph):
         else:
             return "VALUES"
 
-    def interpolate(self, xvalues):
+    def interpolate(self, xvalues: Any) -> NDArrayAny:
         """
         Args:
             xvalues (array_like): xvalues to interpolate at.
@@ -90,9 +96,9 @@ class RooCurve(uproot.behaviors.TGraph.TGraph):
                 "Try interpolate_errors."
             )
         xvals, yvals = self.values()
-        return numpy.interp(xvalues, xvals, yvals)
+        return cast("NDArrayAny", numpy.interp(xvalues, xvals, yvals))
 
-    def interpolate_asymm_errors(self, xvalues):
+    def interpolate_asymm_errors(self, xvalues: Any) -> tuple[NDArrayAny, NDArrayAny]:
         """
         Args:
             xvalues (array_like): xvalues to interpolate at.
@@ -111,7 +117,7 @@ class RooCurve(uproot.behaviors.TGraph.TGraph):
         up, down = _parse_errs(xvalues, self)
         return (up, down)
 
-    def interpolate_errors(self, xvalues):
+    def interpolate_errors(self, xvalues: Any) -> NDArrayAny:
         """
         Args:
             xvalues (array_like): xvalues to interpolate at.
@@ -126,7 +132,9 @@ class RooCurve(uproot.behaviors.TGraph.TGraph):
         up, down = _parse_errs(xvalues, self)
         return numpy.abs((up - down) / 2)
 
-    def to_boost(self, bin_edges, error_curve=None):
+    def to_boost(
+        self, bin_edges: Any, error_curve: RooCurve | None = None
+    ) -> BoostHistogram:
         """
         Args:
             bin_edges (array_like): Bin edges for histogram.
@@ -157,7 +165,7 @@ class RooCurve(uproot.behaviors.TGraph.TGraph):
             view = hist.view()
             view.value = values
             view.variance = variances
-            return hist
+            return cast("BoostHistogram", hist)
         else:
             hist = boost_histogram.Histogram(
                 axis, storage=boost_histogram.storage.Double()
@@ -166,9 +174,11 @@ class RooCurve(uproot.behaviors.TGraph.TGraph):
             hist.title = self.title
             view = hist.view()
             view[...] = values
-            return hist
+            return cast("BoostHistogram", hist)
 
-    def to_hist(self, bin_edges, error_curve=None):
+    def to_hist(
+        self, bin_edges: Any, error_curve: RooCurve | None = None
+    ) -> HistHistogram:
         """
         Args:
             bin_edges (array_like): Bin edges for histogram.
@@ -176,4 +186,7 @@ class RooCurve(uproot.behaviors.TGraph.TGraph):
 
         Returns ``hist`` object by interpolating ``RooCurve``.
         """
-        return uproot.extras.hist().Hist(self.to_boost(bin_edges, error_curve))
+        return cast(
+            "HistHistogram",
+            uproot.extras.hist().Hist(self.to_boost(bin_edges, error_curve)),
+        )
